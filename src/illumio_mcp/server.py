@@ -2428,7 +2428,7 @@ async def handle_list_tools() -> list[types.Tool]:
                     "include_sources": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Sources to include. Accepts label shorthand 'key=value' (e.g. 'app=vdi'), which the server resolves to a label HREF, as well as label/IP list/workload HREFs and IPs. FQDNs and broadcast/multicast/unicast are destination-only (the PCE rejects them on sources). Omit to match all sources."
+                        "description": "Sources to include. Accepts label shorthand 'key=value' (e.g. 'app=vdi'), which the server resolves to a label HREF, as well as label/IP list/workload HREFs, IPs and CIDR blocks. Several IPs/CIDRs are ORed (any of them); any other mix is ANDed. FQDNs and broadcast/multicast/unicast are destination-only (the PCE rejects them on sources). Omit to match all sources."
                     },
                     "exclude_sources": {
                         "type": "array",
@@ -2438,7 +2438,7 @@ async def handle_list_tools() -> list[types.Tool]:
                     "include_destinations": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Destinations to include. Accepts label shorthand 'key=value' (e.g. 'app=vdi'), as well as label/IP list/workload HREFs, FQDNs and IPs. Omit to match all destinations."
+                        "description": "Destinations to include. Accepts label shorthand 'key=value' (e.g. 'app=vdi'), as well as label/IP list/workload HREFs, FQDNs, IPs and CIDR blocks. Several IPs/CIDRs are ORed (any of them); any other mix is ANDed. Omit to match all destinations."
                     },
                     "group_by": {
                         "type": "array",
@@ -2478,7 +2478,7 @@ async def handle_list_tools() -> list[types.Tool]:
                         }
                     },
                     "exclude_workloads_from_ip_list_query": {"type": "boolean"},
-                    "max_results": {"type": "integer"},
+                    "max_results": {"type": "integer", "description": "Flows to pull from the PCE before grouping (default 10000, ceiling 200000). The response is the busiest 500 grouped rows either way; pce_cap_hit in the response says whether this limit cut the window short."},
                     "query_name": {"type": "string"}
                 },
                 "required": ["start_date", "end_date"]
