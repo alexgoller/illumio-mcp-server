@@ -4085,6 +4085,8 @@ async def handle_call_tool(name: str, arguments: dict) -> list[types.TextContent
     try:
         t0 = time.monotonic()
         deadline = _tool_timeout_seconds()
+        guard = getattr(ctx.pce, "_untrusted_guard", None)
+        events_before = len(guard.findings) if guard is not None else 0
         try:
             result = await asyncio.wait_for(
                 asyncio.to_thread(spec.handler, ctx, arguments or {}), deadline)
@@ -4106,6 +4108,10 @@ async def handle_call_tool(name: str, arguments: dict) -> list[types.TextContent
         elapsed = time.monotonic() - t0
         logger.info(f"Tool {name} completed in {elapsed:.2f}s")
         _audit("allowed", None)
+        if guard is not None and not spec.mutating and isinstance(result, list):
+            # Tell the model which values came from the machines, and surface
+            # anything quarantined during this call as an alert.
+            result = [types.TextContent(type="text", text=guard.notice(since=events_before))] + result
         return result
     except Exception as e:
         error_msg = f"Tool {name} failed: {str(e)}"
