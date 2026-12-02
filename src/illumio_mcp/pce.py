@@ -142,6 +142,12 @@ def build_pce_for(creds: PCECredentials) -> PolicyComputeEngine:
     _install_async_query_resilience(pce)
     pce.set_credentials(creds.api_key, creds.api_secret)
     pce._session.verify = creds.tls_verify
+    # Hostnames and process names are written by the monitored machines, so a
+    # compromised host can put instructions for the model in them. Check them
+    # against their own format before any tool sees them. See untrusted.py.
+    from .untrusted import Guard, guard_enabled
+    if guard_enabled():
+        Guard().install(pce)
     return pce
 
 
