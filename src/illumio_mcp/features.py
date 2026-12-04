@@ -15,6 +15,12 @@ import os
 CLOUD = "cloud"
 CLOUD_ENV = ("CLOUD_API_HOST", "CLOUD_API_KEY", "CLOUD_API_SECRET", "CLOUD_TENANT_ID")
 
+# The Illumio Console (https://<tenant>.illumio.ai) owns users, permissions,
+# service accounts, API keys and the tenant's authentication settings. It
+# authenticates with the PCE API key, so the only extra setting is its host.
+CONSOLE = "console"
+CONSOLE_ENV = ("CONSOLE_HOST", "API_KEY", "API_SECRET")
+
 
 def _hidden() -> set[str]:
     return {f.strip() for f in os.getenv("MCP_HIDE_FEATURES", "").split(",") if f.strip()}
@@ -25,4 +31,6 @@ def feature_enabled(name: str) -> bool:
         return False
     if name == CLOUD:
         return all(os.getenv(v) for v in CLOUD_ENV)
+    if name == CONSOLE:
+        return all(os.getenv(v) for v in CONSOLE_ENV)
     return False

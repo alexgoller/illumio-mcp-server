@@ -22,6 +22,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Illumio Console tools, configuration-enabled.** The Console
+  (`https://<tenant>.illumio.ai`, API `/api/public/v3`) owns what moved out
+  of the PCE: users and their roles, external (IdP) groups, service accounts,
+  API keys, access restrictions and the tenant's authentication, session and
+  API-key settings. It authenticates with the PCE API key, so one setting
+  turns the feature on; without it the server behaves as if the tools had
+  never been written, like the Cloud Platform set. Eighteen tools: eight
+  reads including `console-access-review` (who holds Owner, inactive users,
+  MFA and SSO state, keys that never expire or were never used or outlive the
+  key policy, unrestricted service accounts) and ten writes for users,
+  service accounts and their keys, access restrictions and external groups.
+  A duplicate is answered as a conflict with the existing id, never adopted.
+  Verified on a live tenant, reads and the write lifecycles. Configuration is
+  in `docs/operations/console.md`, intentionally outside the navigation.
+
 ## [0.15.0] — 2026-11-10
 
 ### Added
