@@ -22,6 +22,55 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.16.0] — 2026-12-06
+
+### Added
+
+- **EC2 and the rest of AWS are attributed.** `aws-ec2` and `aws` join the
+  table. EC2 was excluded as "somewhere in AWS, not worth the bytes" until a
+  live estate showed 67 of one user's 109 external destinations were EC2
+  addresses -- unattributed, each its own bucket. Coarse is better than 67
+  anonymous hosts: that user now has 36 external destinations, one of them
+  `aws-ec2`. `aws-ec2` yields any prefix a named service also claims (AWS lists
+  `15.177.0.0/18` under both EC2 and Route 53 health checks); `aws` is the
+  `AMAZON` superset minus everything named, so nothing is published twice.
+
+- **Twelve more providers**, each from its own list: `oracle-cloud`,
+  `digitalocean`, `linode` (clouds, ambiguous); `zscaler`, `okta`, `datadog`,
+  `stripe`, `stripe-webhooks` (vendor-published, likely); `apple` and `meta`
+  (RDAP, likely). Okta and Stripe webhooks are addresses the vendor connects
+  **from**, so a hit as a source is the vendor reaching a workload --
+  `docs/operations/destination-attribution.md` has the direction table.
+
+### Changed
+
+- **Every bucket is collapsed** -- adjacent and contained prefixes merged --
+  before it ships. Same address space, a third of the entries: S3 1,155 -> 745,
+  Google Cloud 1,153 -> 495, Okta 6,571 -> 2,278. The table is 40 providers,
+  11,184 prefixes, 315 KB (was 28 / 4,331 / 125 KB) and loads in under
+  half a second. Lookup is unaffected: a merged supernet is still shorter than
+  any more-specific range another provider holds inside it.
+
+- **The refresh retries rdap.org.** It answers 429 after about ten quick
+  lookups and resets connections under load; the table now has ten RDAP seeds.
+  Unretried, a vendor shipped with part of its space or none of it -- two of
+  Meta's five blocks on the first run.
+
+### Unlearn
+
+- **An EC2 address now attributes as `aws-ec2` (ambiguous)**, not nothing. A
+  session that read "no attribution" as "unknown host" should read `aws-ec2`
+  as "a tenant on AWS, which one is not knowable from the address". Cursor,
+  Slack and anything else that resolves into EC2 now reports as `aws-ec2`.
+- **Identity-graph external destinations shrink again.** Hosts that were
+  separate `1.2.3.4 (internet)` entries collapse into `aws-ec2 (internet)`,
+  `oracle-cloud (internet)` and so on; `external_destinations` drops
+  accordingly. The per-address view is still in `get-traffic-flows`.
+- **Range counts in the table are collapsed counts.** `aws-s3` at 745 is the
+  same address space as Amazon's 1,155 published prefixes, not a subset.
+
+---
+
 ## [0.15.0] — 2026-11-10
 
 ### Added

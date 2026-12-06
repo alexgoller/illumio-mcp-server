@@ -80,6 +80,8 @@ jobs:
               f'known Anthropic address now attributes as {classify("160.79.104.100")}'
           assert classify("192.0.2.1") == (None, None), \
               "documentation-range address must not match any provider"
+          assert classify("54.176.188.10")[0] == "aws-ec2", \
+              f'EC2 address attributes as {classify("54.176.188.10")}; did EC2 drop out of the AWS source?'
 
           total = sum(len(n) for _, _, n in compiled)
           print(f"OK: {len(compiled)} providers, {total} ranges, attribution verified")
