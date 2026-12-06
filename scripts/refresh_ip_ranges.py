@@ -40,6 +40,7 @@ import ipaddress
 import json
 import pathlib
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -72,6 +73,17 @@ RDAP_SEEDS = [
      "expect_org": "Dropbox", "seeds": ["162.125.66.18"]},
     {"provider": "box", "confidence": "likely",
      "expect_org": "Box", "seeds": ["74.112.186.157"]},
+
+    # Consumer platforms that own their space outright. Apple is one /8.
+    # Meta's ARIN blocks name "Meta Platforms, Inc."; its RIPE blocks
+    # (31.13.0.0/16, 185.60.216.0/22) come back with the RIPE maintainer as
+    # registrant, which `expect_org` would rightly refuse, so only ARIN seeds
+    # are listed and those blocks are a known gap rather than a false claim.
+    {"provider": "apple", "confidence": "likely",
+     "expect_org": "Apple", "seeds": ["17.253.144.10"]},
+    {"provider": "meta", "confidence": "likely",
+     "expect_org": "Meta", "seeds": ["157.240.1.35", "66.220.144.1", "69.171.224.1",
+                                     "173.252.64.1", "129.134.0.1"]},
 ]
 
 # Shared infrastructure that publishes its own ranges. A hit here narrows the
@@ -110,10 +122,13 @@ STATIC_ENTRIES = [
 #
 # Chosen for what they let a segmentation question be ANSWERED with, and sized
 # deliberately. Microsoft 365 is 93 prefixes and already split by service area,
-# so "this workload talks to Exchange Online" is one lookup. AWS publishes
-# 17,521 prefixes across 28 services -- bundling all of it would be 2.7 MB of
-# package data to say "this is AWS", which answers nothing -- so only the
-# service-specific subsets worth naming are taken.
+# so "this workload talks to Exchange Online" is one lookup.
+#
+# Every bucket is collapsed (adjacent and contained prefixes merged) before it
+# is written: AWS's raw feed is 2.8 MB and 17,500 prefixes, but EC2's 1,918 v4
+# prefixes are 721 once merged, and the whole table stays in the hundreds of
+# kilobytes. Collapsing changes no answer -- a merged supernet is still shorter
+# than any more-specific range another provider holds inside it.
 #
 # Everything here is `ambiguous`: shared infrastructure identifies a PLATFORM,
 # never a tenant. "This went to CloudFront" does not name whose CloudFront.
@@ -132,9 +147,42 @@ JSON_SOURCES = [
         "confidence": "ambiguous",
         "url": "https://ip-ranges.amazonaws.com/ip-ranges.json",
         "format": "aws",
-        # Named services only. AMAZON and EC2 are 7,800 prefixes that mean
-        # "somewhere in AWS", which is not worth the bytes.
-        "services": ["CLOUDFRONT", "S3", "API_GATEWAY", "ROUTE53_HEALTHCHECKS"],
+        # EC2 was excluded until 0.16.0 as "somewhere in AWS, not worth the
+        # bytes". Measured on a live estate, 67 of one user's 109 external
+        # destinations were EC2 addresses -- unattributed, every one its own
+        # bucket. "aws-ec2" is a coarse answer, but it is the honest one and
+        # it turns 67 destinations into one. Collapsed it is ~58 KB.
+        "services": ["EC2", "CLOUDFRONT", "S3", "API_GATEWAY", "ROUTE53_HEALTHCHECKS"],
+        # EC2 is the generic compute pool: AWS lists 15.177.0.0/18 under both
+        # EC2 and ROUTE53_HEALTHCHECKS, because the health checkers run on
+        # EC2. The named service is the better answer, so EC2 yields any
+        # prefix another named service claims, and the remainder yields to all.
+        "generic_services": ["EC2"],
+        # AMAZON is the superset of every service. Its remainder -- minus every
+        # prefix a named service above already claims -- becomes plain "aws",
+        # so nothing is published twice and the validator has nothing to
+        # arbitrate. A hit means "AWS, but none of the services we name".
+        "remainder": "AMAZON",
+    },
+    # Other clouds, same claim: hosted there, tenant unknown. Oracle publishes
+    # per-region JSON; DigitalOcean and Linode publish RFC 8805 geofeeds.
+    {
+        "provider_prefix": "oracle-cloud",
+        "confidence": "ambiguous",
+        "url": "https://docs.oracle.com/iaas/tools/public_ip_ranges.json",
+        "format": "oracle",
+    },
+    {
+        "provider_prefix": "digitalocean",
+        "confidence": "ambiguous",
+        "url": "https://digitalocean.com/geo/google.csv",
+        "format": "geofeed",
+    },
+    {
+        "provider_prefix": "linode",
+        "confidence": "ambiguous",
+        "url": "https://geoip.linode.com/",
+        "format": "geofeed",
     },
     {
         "provider_prefix": "google-cloud",
@@ -247,16 +295,77 @@ JSON_SOURCES = [
         "url": "https://api.fastly.com/public-ip-list",
         "format": "fastly",
     },
+
+    # --- Security and ops SaaS, from each vendor's own list -----------------
+    #
+    # `likely` on the same footing as Atlassian: the addresses may sit in AWS,
+    # but the vendor publishes exactly which ones are theirs, for this purpose.
+    # Checked against the AWS feed on 2026-12-06: none of these is an identical
+    # prefix to an EC2 or AMAZON entry, so longest-prefix decides every case.
+    {
+        "provider_prefix": "zscaler",
+        "confidence": "likely",          # Zscaler's own PoP space (ZIA/ZPA)
+        "url": "https://config.zscaler.com/api/zscaler.net/cenr/json",
+        "format": "zscaler",
+    },
+    {
+        "provider_prefix": "okta",
+        "confidence": "likely",
+        # The addresses Okta connects FROM (agents, inline hooks, event hooks).
+        # A hit as a source is Okta reaching a workload; your users' egress to
+        # <org>.okta.com is CDN-fronted and not claimed here.
+        "url": "https://s3.amazonaws.com/okta-ip-ranges/ip_ranges.json",
+        "format": "okta",
+    },
+    {
+        "provider_prefix": "datadog",
+        "confidence": "likely",
+        # One bucket: agents/apm/logs are where your agents send telemetry,
+        # webhooks/synthetics are Datadog reaching you. Either way it is Datadog.
+        "url": "https://ip-ranges.datadoghq.com/",
+        "format": "datadog",
+    },
+    {
+        "provider_prefix": "stripe",
+        "confidence": "likely",          # api.stripe.com's published addresses
+        "url": "https://stripe.com/files/ips/ips_api.json",
+        "format": "ip-list",
+    },
+    {
+        "provider_prefix": "stripe-webhooks",
+        "confidence": "likely",          # Stripe reaching you: a source hit
+        "url": "https://stripe.com/files/ips/ips_webhooks.json",
+        "format": "ip-list",
+    },
 ]
 
-MAX_PREFIXES_PER_SOURCE = 3000
+# Per-bucket guard against a source ballooning. Collapsed EC2 is ~2,700 and
+# Okta ~2,300 today, so the ceiling sits above both with room to grow; a
+# bucket that exceeds it is truncated and reported, never silently taken.
+MAX_PREFIXES_PER_SOURCE = 4000
+
+
+def _collapse(cidrs) -> list[str]:
+    """Merge adjacent and contained prefixes, v4 and v6 separately.
+
+    The address space is identical before and after; only the count changes.
+    Longest-prefix lookup is unaffected: a merged supernet is shorter than any
+    more-specific range another provider holds inside it, so that provider
+    still wins exactly as it did against the unmerged pieces.
+    """
+    v4, v6 = [], []
+    for c in cidrs:
+        net = ipaddress.ip_network(c)
+        (v4 if net.version == 4 else v6).append(net)
+    merged = list(ipaddress.collapse_addresses(v4)) + list(ipaddress.collapse_addresses(v6))
+    return [str(n) for n in sorted(merged, key=lambda n: (n.version, int(n.network_address), n.prefixlen))]
 
 
 def collect_json_source(spec: dict, problems: list) -> list[dict]:
     """Fetch one published JSON range file and split it into entries."""
     try:
         raw = _fetch(spec["url"])
-        body = raw if spec["format"] == "lines" else json.loads(raw)
+        body = raw if spec["format"] in TEXT_FORMATS else json.loads(raw)
     except (urllib.error.URLError, OSError, json.JSONDecodeError, TimeoutError) as e:
         problems.append(f"{spec['provider_prefix']}: fetch failed: {e}")
         return []
@@ -272,20 +381,31 @@ def collect_json_source(spec: dict, problems: list) -> list[dict]:
     elif fmt == "aws":
         wanted = spec.get("services")
         wanted = set(wanted) if wanted else None     # None == take everything
+        remainder = spec.get("remainder")            # e.g. AMAZON: the superset
+        superset: set = set()
         for key, field in (("prefixes", "ip_prefix"), ("ipv6_prefixes", "ipv6_prefix")):
             for item in body.get(key) or []:
                 service = item.get("service") or "all"
-                if wanted is not None and service not in wanted:
-                    continue
                 value = item.get(field)
                 if not value:
                     continue
-                bucket = "all" if wanted is None else service.lower()
                 # AWS gives one CIDR per entry; Salesforce reuses the same key
                 # name for a LIST of them. Same schema on the surface, different
                 # shape underneath.
-                for cidr in ([value] if isinstance(value, str) else value):
-                    groups.setdefault(bucket, set()).add(cidr)
+                values = [value] if isinstance(value, str) else value
+                if remainder and service == remainder:
+                    superset.update(values)
+                if wanted is not None and service not in wanted:
+                    continue
+                bucket = "all" if wanted is None else service.lower()
+                groups.setdefault(bucket, set()).update(values)
+        if remainder:
+            # Minus every prefix a named service already claims, so the same
+            # range is never published under two providers.
+            named = set().union(*groups.values()) if groups else set()
+            rest = superset - named
+            if rest:
+                groups["all"] = rest
     elif fmt == "gcp":
         for item in body.get("prefixes") or []:
             cidr = item.get("ipv4Prefix") or item.get("ipv6Prefix")
@@ -313,6 +433,52 @@ def collect_json_source(spec: dict, problems: list) -> list[dict]:
     elif fmt == "fastly":
         for cidr in (body.get("addresses") or []) + (body.get("ipv6_addresses") or []):
             groups.setdefault("all", set()).add(cidr)
+    elif fmt == "oracle":
+        for region in body.get("regions") or []:
+            for item in region.get("cidrs") or []:
+                if item.get("cidr"):
+                    groups.setdefault("all", set()).add(item["cidr"])
+    elif fmt == "geofeed":
+        # RFC 8805: "prefix,country,region,city,postal", '#' comments.
+        for line in body.splitlines() if isinstance(body, str) else []:
+            line = line.strip()
+            if line and not line.startswith("#"):
+                groups.setdefault("all", set()).add(line.split(",", 1)[0].strip())
+    elif fmt == "okta":
+        for cell in body.values() if isinstance(body, dict) else []:
+            for cidr in (cell.get("ip_ranges") or []) if isinstance(cell, dict) else []:
+                groups.setdefault("all", set()).add(cidr)
+    elif fmt == "zscaler":
+        # {"zscaler.net": {"continent : X": {"city : Y": [{"range": ...}]}}}
+        def _ranges(node):
+            if isinstance(node, dict):
+                if "range" in node:
+                    yield node["range"]
+                else:
+                    for v in node.values():
+                        yield from _ranges(v)
+            elif isinstance(node, list):
+                for v in node:
+                    yield from _ranges(v)
+        for cidr in _ranges(body):
+            groups.setdefault("all", set()).add(cidr)
+    elif fmt == "datadog":
+        for section in body.values() if isinstance(body, dict) else []:
+            if not isinstance(section, dict):
+                continue
+            for key in ("prefixes_ipv4", "prefixes_ipv6"):
+                for cidr in section.get(key) or []:
+                    groups.setdefault("all", set()).add(cidr)
+    elif fmt == "ip-list":
+        # {"API": ["1.2.3.4", "198.137.150.22/31", ...]}: mostly bare
+        # addresses (one host each), with the odd CIDR mixed in.
+        for values in body.values() if isinstance(body, dict) else []:
+            for ip in values if isinstance(values, list) else []:
+                if "/" in str(ip):
+                    groups.setdefault("all", set()).add(str(ip))
+                else:
+                    addr = ipaddress.ip_address(ip)
+                    groups.setdefault("all", set()).add(f"{addr}/{addr.max_prefixlen}")
     else:
         problems.append(f"{spec['provider_prefix']}: unknown format {fmt!r}")
         return []
@@ -330,6 +496,7 @@ def collect_json_source(spec: dict, problems: list) -> list[dict]:
                 problems.append(f"{provider}: unparseable {cidr!r}")
         if not valid:
             continue
+        valid = _collapse(valid)
         if len(valid) > MAX_PREFIXES_PER_SOURCE:
             problems.append(
                 f"{provider}: {len(valid)} prefixes exceeds the "
@@ -343,7 +510,34 @@ def collect_json_source(spec: dict, problems: list) -> list[dict]:
             "source": "published",
             "source_urls": [spec["url"].split("?")[0]],
         })
-    return entries
+    return _yield_identical_to_more_specific_service(entries, spec)
+
+
+def _yield_identical_to_more_specific_service(entries: list[dict], spec: dict) -> list[dict]:
+    """Within one source, drop a prefix from a generic bucket when a named
+    bucket publishes the identical prefix.
+
+    Overlap is fine (longest-prefix decides); an IDENTICAL prefix under two
+    providers is the one case it cannot decide, and AWS produces them: EC2 is
+    the pool everything else runs in, so 15.177.0.0/18 appears under both EC2
+    and ROUTE53_HEALTHCHECKS. Named service beats generic, generic beats the
+    remainder. Done after collapsing, because merging can create an identical
+    block out of pieces that were not.
+    """
+    generic = {g.lower() for g in spec.get("generic_services") or []}
+    prefix = spec["provider_prefix"]
+    def rank(entry):           # 0 = named service, 1 = generic, 2 = remainder
+        if entry["provider"] == prefix:
+            return 2
+        return 1 if entry["provider"][len(prefix) + 1:] in generic else 0
+    if not generic and not spec.get("remainder"):
+        return entries
+    claimed: set[str] = set()
+    for entry in sorted(entries, key=rank):
+        kept = [c for c in entry["cidrs"] if c not in claimed]
+        entry["cidrs"] = kept
+        claimed.update(kept)
+    return [e for e in entries if e["cidrs"]]
 
 
 
@@ -376,13 +570,34 @@ def _cidr_sort_key_safe(cidr: str):
         return (9, 0, 0)
 
 
+TEXT_FORMATS = {"lines", "geofeed"}
+RATE_LIMIT_RETRIES = 4
+
+
 def _fetch(url: str) -> str:
+    """GET with a backoff on 429 and on transient connection errors.
+
+    rdap.org starts answering 429 after roughly ten quick lookups, and the
+    table now has ten RDAP seeds; it also resets connections under load (two of
+    Meta's five seeds failed that way on the first run). Unretried, either
+    reads as "RDAP fetch failed" and the vendor ships with part of its space or
+    none of it. A 4xx other than 429 is a real answer and is not retried.
+    """
     req = urllib.request.Request(url, headers={
         "User-Agent": USER_AGENT,
         "Accept": "application/rdap+json, application/json, text/plain",
     })
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-        return resp.read().decode("utf-8")
+    for attempt in range(RATE_LIMIT_RETRIES + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+                return resp.read().decode("utf-8")
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == RATE_LIMIT_RETRIES:
+                raise
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
+            if attempt == RATE_LIMIT_RETRIES:
+                raise
+        time.sleep(2.0 * (attempt + 1))
 
 
 def _rdap_org(body: dict) -> str | None:
@@ -476,7 +691,7 @@ def collect_published(spec: dict, problems: list) -> dict | None:
     return {
         "provider": spec["provider"],
         "confidence": spec["confidence"],
-        "cidrs": sorted(cidrs, key=_cidr_sort_key),
+        "cidrs": _collapse(cidrs),
         "source": "published",
         "source_urls": ok_urls,
     }
