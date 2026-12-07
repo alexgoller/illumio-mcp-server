@@ -17,6 +17,7 @@ from .changelog import changelog_path
 from .tools import TOOL_REGISTRY, visible_tools
 from .tools.cloud_defs import cloud_tool_definitions
 from .features import feature_enabled
+from . import untrusted
 from .auth.audit import AuditEntry, NullAuditLog
 
 
@@ -4085,8 +4086,9 @@ async def handle_call_tool(name: str, arguments: dict) -> list[types.TextContent
     try:
         t0 = time.monotonic()
         deadline = _tool_timeout_seconds()
-        guard = getattr(ctx.pce, "_untrusted_guard", None)
-        events_before = len(guard.findings) if guard is not None else 0
+        # Findings from the untrusted-field guard, collected for this call only.
+        # asyncio.to_thread copies the context, so the handler thread sees them.
+        call_findings, call_token = untrusted.begin_call()
         try:
             result = await asyncio.wait_for(
                 asyncio.to_thread(spec.handler, ctx, arguments or {}), deadline)
@@ -4105,13 +4107,18 @@ async def handle_call_tool(name: str, arguments: dict) -> list[types.TextContent
                             f"it answers and how fast, then narrow the query (window, "
                             f"labels) or raise MCP_TOOL_TIMEOUT_SECONDS."),
             }, indent=2))]
+        finally:
+            untrusted.end_call(call_token)
         elapsed = time.monotonic() - t0
         logger.info(f"Tool {name} completed in {elapsed:.2f}s")
         _audit("allowed", None)
-        if guard is not None and not spec.mutating and isinstance(result, list):
-            # Tell the model which values came from the machines, and surface
-            # anything quarantined during this call as an alert.
-            result = [types.TextContent(type="text", text=guard.notice(since=events_before))] + result
+        if not spec.mutating and isinstance(result, list):
+            # Only when the output carries host-reported values or something was
+            # quarantined. Appended, so content[0] stays the payload.
+            text = "".join(getattr(part, "text", "") or "" for part in result)
+            note = call_findings.notice(text)
+            if note:
+                result = list(result) + [types.TextContent(type="text", text=note)]
         return result
     except Exception as e:
         error_msg = f"Tool {name} failed: {str(e)}"
