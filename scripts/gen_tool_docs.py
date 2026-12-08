@@ -20,7 +20,7 @@ import illumio_mcp.server as S
 import os
 # Optional features never appear in the public tool reference, whoever runs
 # the generator: docs/tools.md must not depend on the environment.
-os.environ["MCP_HIDE_FEATURES"] = "cloud,cloud-traffic"
+os.environ["MCP_HIDE_FEATURES"] = "cloud,cloud-traffic,console"
 from illumio_mcp.tools import TOOL_REGISTRY, visible_tools  # noqa: E402
 
 OUT = pathlib.Path(__file__).resolve().parents[1] / "docs" / "tools.md"

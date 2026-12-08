@@ -87,6 +87,16 @@ from .meta import handle_get_server_changelog
 from .capacity import handle_get_pce_capacity
 from .cloud_inventory import handle_cloud_get_resources
 from .cloud_labeling import handle_cloud_assign_labels, handle_cloud_remove_labels
+from .console import (
+    handle_console_get_users, handle_console_get_roles, handle_console_get_service_accounts,
+    handle_console_get_api_keys, handle_console_get_external_groups, handle_console_get_access_restrictions,
+    handle_console_get_settings, handle_console_access_review,
+    handle_console_create_user, handle_console_update_user, handle_console_delete_user,
+    handle_console_create_service_account, handle_console_rotate_service_account_key,
+    handle_console_delete_service_account, handle_console_create_access_restriction,
+    handle_console_delete_access_restriction, handle_console_create_external_group,
+    handle_console_delete_external_group,
+)
 from .cloud_traffic import (handle_cloud_get_traffic_queries, handle_cloud_create_traffic_query,
                             handle_cloud_get_traffic_flows)
 from ..features import feature_enabled
@@ -183,6 +193,25 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
     "cloud-get-traffic-queries":  ToolSpec(handle_cloud_get_traffic_queries,  roles=ALL_ROLES, requires_pce=False, feature="cloud-traffic"),
     "cloud-create-traffic-query": ToolSpec(handle_cloud_create_traffic_query, roles=ALL_ROLES, requires_pce=False, mutating=True, feature="cloud-traffic"),
     "cloud-get-traffic-flows":    ToolSpec(handle_cloud_get_traffic_flows,    roles=ALL_ROLES, requires_pce=False, feature="cloud-traffic"),
+    # Illumio Console -- present only while features.feature_enabled("console")
+    "console-get-users":                  ToolSpec(handle_console_get_users,                  roles=ALL_ROLES, requires_pce=False, feature="console"),
+    "console-get-roles":                  ToolSpec(handle_console_get_roles,                  roles=ALL_ROLES, requires_pce=False, feature="console"),
+    "console-get-service-accounts":       ToolSpec(handle_console_get_service_accounts,       roles=ALL_ROLES, requires_pce=False, feature="console"),
+    "console-get-api-keys":               ToolSpec(handle_console_get_api_keys,               roles=ALL_ROLES, requires_pce=False, feature="console"),
+    "console-get-external-groups":        ToolSpec(handle_console_get_external_groups,        roles=ALL_ROLES, requires_pce=False, feature="console"),
+    "console-get-access-restrictions":    ToolSpec(handle_console_get_access_restrictions,    roles=ALL_ROLES, requires_pce=False, feature="console"),
+    "console-get-settings":               ToolSpec(handle_console_get_settings,               roles=ALL_ROLES, requires_pce=False, feature="console"),
+    "console-access-review":              ToolSpec(handle_console_access_review,              roles=ALL_ROLES, requires_pce=False, feature="console"),
+    "console-create-user":                ToolSpec(handle_console_create_user,                roles=_OP_ADMIN, requires_pce=False, mutating=True, feature="console"),
+    "console-update-user":                ToolSpec(handle_console_update_user,                roles=_OP_ADMIN, requires_pce=False, mutating=True, feature="console"),
+    "console-delete-user":                ToolSpec(handle_console_delete_user,                roles=_OP_ADMIN, requires_pce=False, mutating=True, feature="console"),
+    "console-create-service-account":     ToolSpec(handle_console_create_service_account,     roles=_OP_ADMIN, requires_pce=False, mutating=True, feature="console"),
+    "console-rotate-service-account-key": ToolSpec(handle_console_rotate_service_account_key, roles=_OP_ADMIN, requires_pce=False, mutating=True, feature="console"),
+    "console-delete-service-account":     ToolSpec(handle_console_delete_service_account,     roles=_OP_ADMIN, requires_pce=False, mutating=True, feature="console"),
+    "console-create-access-restriction":  ToolSpec(handle_console_create_access_restriction,  roles=_OP_ADMIN, requires_pce=False, mutating=True, feature="console"),
+    "console-delete-access-restriction":  ToolSpec(handle_console_delete_access_restriction,  roles=_OP_ADMIN, requires_pce=False, mutating=True, feature="console"),
+    "console-create-external-group":      ToolSpec(handle_console_create_external_group,      roles=_OP_ADMIN, requires_pce=False, mutating=True, feature="console"),
+    "console-delete-external-group":      ToolSpec(handle_console_delete_external_group,      roles=_OP_ADMIN, requires_pce=False, mutating=True, feature="console"),
 }
 
 

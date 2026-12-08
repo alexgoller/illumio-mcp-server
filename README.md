@@ -110,8 +110,7 @@ Step-by-step setup, what each key is and is not, and how to tell it worked:
 [docs/operations/cloud-platform.md](docs/operations/cloud-platform.md). The
 Console's own API (`/api/public/v3`: users, roles, service accounts, API keys,
 access review) ships as feature `console` on the same `CONSOLE_HOST` with the
-PCE key -- see [docs/operations/console.md](docs/operations/console.md) once
-it lands.
+PCE key -- see [docs/operations/console.md](docs/operations/console.md).
 
 ## No clone: run it with uvx
 

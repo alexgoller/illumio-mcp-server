@@ -28,6 +28,12 @@ CLOUD_TRAFFIC = "cloud-traffic"
 CLOUD_TRAFFIC_ENV = ("CLOUD_TRAFFIC_API_KEY", "CLOUD_TRAFFIC_API_SECRET")
 CLOUD_TRAFFIC_HOST_ENV = ("CLOUD_TRAFFIC_API_HOST", "CONSOLE_HOST")
 
+# The Illumio Console (https://<tenant>.illumio.ai) owns users, permissions,
+# service accounts, API keys and the tenant's authentication settings. It
+# authenticates with the PCE API key, so the only extra setting is its host.
+CONSOLE = "console"
+CONSOLE_ENV = ("CONSOLE_HOST", "API_KEY", "API_SECRET")
+
 
 def _hidden() -> set[str]:
     return {f.strip() for f in os.getenv("MCP_HIDE_FEATURES", "").split(",") if f.strip()}
@@ -41,4 +47,6 @@ def feature_enabled(name: str) -> bool:
     if name == CLOUD_TRAFFIC:
         return (any(os.getenv(v) for v in CLOUD_TRAFFIC_HOST_ENV)
                 and all(os.getenv(v) for v in CLOUD_TRAFFIC_ENV))
+    if name == CONSOLE:
+        return all(os.getenv(v) for v in CONSOLE_ENV)
     return False
