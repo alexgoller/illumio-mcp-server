@@ -133,7 +133,7 @@ completes in seconds), `cloud-get-traffic-flows` with the `query_id`.
 
 | Tool | Access | Does |
 |---|---|---|
-| `cloud-get-resources` | read | inventory, filtered and paginated; `compact` flattens labels to columns, `full` returns the resource JSON |
+| `cloud-get-resources` | read | the inventory's shape by default (`summary`: counts by cloud, account, category, object type, region; label coverage; 5 sample rows); `compact` pages 100 rows with labels as columns, `full` pages 25 raw resources, both continued with `page_token`; every filter narrows every mode |
 | `cloud-assign-labels` / `cloud-remove-labels` | write (operator, admin) | label assignments by `csp_id`; the response lists `failed_resources` |
 | `cloud-get-traffic-queries` | read | unified-traffic (FQS) async query statuses |
 | `cloud-create-traffic-query` | write | create an async FQS query |

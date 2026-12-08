@@ -19,7 +19,7 @@ def cloud_tool_definitions() -> list[types.Tool]:
     return [
         types.Tool(
             name="cloud-get-resources",
-            description="List and filter cloud resources from the Illumio Cloud inventory (AWS, Azure, GCP, OCI). compact: one row per resource with labels flattened to columns; full: the complete resource JSON. Paginates server-side up to max_results.",
+            description="The Illumio Cloud inventory (AWS, Azure, GCP, OCI). Default detail_level=summary: counts by cloud, account, category, object type and region, label coverage, and 5 sample rows -- ask this first. compact: one row per resource with labels as columns, 100 per call, continue with page_token. full: the complete resource JSON, same paging. All filters narrow every mode.",
             inputSchema={"type": "object", "properties": {
                 "clouds": {"type": "array", "items": {"type": "string"}, "description": "aws, azure, gcp, oci"},
                 "regions": {"type": "array", "items": {"type": "string"}, "description": "CSP regions, e.g. us-west-1"},
@@ -37,8 +37,9 @@ def cloud_tool_definitions() -> list[types.Tool]:
                 "tags": {"type": "object", "description": "CSP tags as a key-value map"},
                 "include_enforcement_status": {"type": "boolean"},
                 "json_view": {"type": "boolean", "description": "Include the raw CSP JSON per resource"},
-                "max_results": {"type": "integer", "description": "Default 500"},
-                "detail_level": {"type": "string", "enum": ["compact", "full"], "default": "compact"},
+                "max_results": {"type": "integer", "description": "summary: resources scanned (default 5000); compact: rows per call (default 100); full: rows per call (default 25)"},
+                "page_token": {"type": "string", "description": "next_page_token from the previous call, to continue a compact/full listing"},
+                "detail_level": {"type": "string", "enum": ["summary", "compact", "full"], "default": "summary"},
             }},
         ),
         types.Tool(

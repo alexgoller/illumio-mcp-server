@@ -22,6 +22,30 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.17.1] — 2026-12-08
+
+### Fixed
+
+- **`cloud-get-resources` answers with the shape of the inventory, not 500
+  rows.** On a 4,571-resource tenant the default returned 500 resources, which
+  at full detail (5 KB each) hit the 800 KB response cap and was refused by the
+  client: "result exceeds maximum allowed tokens". The default is now
+  `detail_level=summary` -- counts by cloud, account, category, object type and
+  region, label coverage, five sample rows; 4 KB for that tenant. `compact`
+  pages 100 rows and `full` 25, both with `next_page_token` and `page_token`
+  for continuation, bounded at 200 KB rather than the global cap. A page cut to
+  fit the budget withholds its continuation token with a note, because a token
+  pointing past the dropped rows would skip them silently.
+
+### Unlearn
+
+- **`cloud-get-resources` with no `detail_level` is a summary.** A session that
+  parsed `columns`/`data` from the default call must ask for `compact`; one
+  that wanted everything must page with `page_token` instead of raising
+  `max_results`.
+
+---
+
 ## [0.17.0] — 2026-12-08
 
 Illumio Console and unified traffic together: the Console's own API, and the

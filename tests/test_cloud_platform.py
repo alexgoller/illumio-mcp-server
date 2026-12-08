@@ -211,11 +211,74 @@ def test_inventory_paginates_and_flattens_labels(monkeypatch):
     class Fake:
         def post_inventory(self, body): calls.append(dict(body)); return pages[len(calls) - 1]
     monkeypatch.setattr(cloud_inventory, "get_cloud_platform_client", lambda: Fake())
-    out = json.loads(cloud_inventory.handle_cloud_get_resources(_ctx(), {"clouds": ["aws"], "max_results": 10})[0].text)
+    out = json.loads(cloud_inventory.handle_cloud_get_resources(_ctx(), {"clouds": ["aws"], "max_results": 10, "detail_level": "compact"})[0].text)
     assert out["total_fetched"] == 2 and out["total_available"] == 2 and len(calls) == 2
     assert calls[0]["clouds"] == ["aws"] and calls[0]["with_total_count"] is True and calls[1]["page_token"] == "p2"
     rows = [dict(zip(out["columns"], r)) for r in out["data"]]
     assert rows[0]["app"] == "shop" and rows[0]["ip_addresses"] == "10.0.0.1" and rows[1]["name"] == "db-1"
+
+
+def _inventory(n, per_page=500, label_every=3):
+    """A fake platform with n resources, paged like the real one."""
+    items = [{"id": f"r{i}", "name": f"res-{i}", "csp_id": f"i-{i}", "cloud": ("aws", "azure")[i % 2],
+              "object_type": ("AWS::EC2::Instance", "Microsoft.Network/networkInterfaces")[i % 2],
+              "category": ("EC2", "Network")[i % 2], "region": "eastus", "account_name": f"acct-{i % 3}",
+              "labels": [{"key": "app", "value": "shop"}] if i % label_every == 0 else [],
+              "properties": {"blob": "x" * 2000}}                       # ~2 KB raw, like the real thing
+             for i in range(n)]
+    class Fake:
+        def __init__(self): self.calls = []
+        def post_inventory(self, body):
+            self.calls.append(dict(body))
+            start = int(body.get("page_token") or 0); end = min(start + min(body["max_results"], per_page), n)
+            out = {"items": items[start:end], "total_size": n}
+            if end < n: out["next_page_token"] = str(end)
+            return out
+    return Fake()
+
+
+def test_inventory_defaults_to_a_summary_not_rows(monkeypatch):
+    """4,571 resources at 5 KB each: the first version returned 500 rows by
+    default and the client refused the 800 KB answer. The default is now the
+    shape of the inventory, a few KB whatever the estate size."""
+    fake = _inventory(1200); monkeypatch.setattr(cloud_inventory, "get_cloud_platform_client", lambda: fake)
+    text = cloud_inventory.handle_cloud_get_resources(_ctx(), {})[0].text; out = json.loads(text)
+    assert out["total_available"] == 1200 and out["scanned"] == 1200 and "scan_truncated" not in out
+    assert out["by_cloud"] == {"aws": 600, "azure": 600} and out["by_account"]["acct-0"] == 400
+    assert out["label_coverage"]["app"] == 400 and out["label_coverage"]["unlabelled"] == 800
+    assert len(out["sample"]) == 5 and len(text) < 20_000, f"a summary must stay small, got {len(text)} bytes"
+
+
+def test_inventory_summary_scan_is_bounded_and_says_so(monkeypatch):
+    fake = _inventory(1200); monkeypatch.setattr(cloud_inventory, "get_cloud_platform_client", lambda: fake)
+    out = json.loads(cloud_inventory.handle_cloud_get_resources(_ctx(), {"max_results": 700})[0].text)
+    assert out["scanned"] == 700 and out["scan_truncated"] and out["next_page_token"] == "700"
+
+
+def test_inventory_rows_page_at_100_with_a_continuation_token(monkeypatch):
+    fake = _inventory(350); monkeypatch.setattr(cloud_inventory, "get_cloud_platform_client", lambda: fake)
+    out = json.loads(cloud_inventory.handle_cloud_get_resources(_ctx(), {"detail_level": "compact"})[0].text)
+    assert out["returned"] == 100 and out["next_page_token"] == "100" and fake.calls[0]["max_results"] == 100
+    out2 = json.loads(cloud_inventory.handle_cloud_get_resources(_ctx(), {"detail_level": "compact", "page_token": "300"})[0].text)
+    assert out2["returned"] == 50 and "next_page_token" not in out2 and fake.calls[-1]["page_token"] == "300"
+
+
+def test_inventory_full_detail_is_bounded_well_under_the_global_cap(monkeypatch):
+    """full is ~2-7 KB per resource; 500 was 800 KB and refused by the client."""
+    fake = _inventory(500); monkeypatch.setattr(cloud_inventory, "get_cloud_platform_client", lambda: fake)
+    text = cloud_inventory.handle_cloud_get_resources(_ctx(), {"detail_level": "full", "max_results": 500})[0].text
+    out = json.loads(text)
+    assert len(text) <= cloud_inventory.CLOUD_RESPONSE_MAX_BYTES and out["truncated"] and out["returned"] < 500
+
+
+def test_a_truncated_page_withholds_the_continuation_token(monkeypatch):
+    """Measured live: full mode returned 30 of 100 rows, truncated, with a token
+    pointing at row 100. Paging by that token skips 70 resources silently."""
+    fake = _inventory(400); monkeypatch.setattr(cloud_inventory, "get_cloud_platform_client", lambda: fake)
+    out = json.loads(cloud_inventory.handle_cloud_get_resources(_ctx(), {"detail_level": "full", "max_results": 200})[0].text)
+    assert out["truncated"] and "next_page_token" not in out and "smaller max_results" in out["note"]
+    out = json.loads(cloud_inventory.handle_cloud_get_resources(_ctx(), {"detail_level": "full"})[0].text)
+    assert out["returned"] == 25 and not out["truncated"] and out["next_page_token"] == "25", "the default full page fits"
 
 
 def test_labeling_builds_add_and_remove_payloads(monkeypatch):
