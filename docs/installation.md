@@ -39,7 +39,7 @@ against — including the security floors on transitive packages.
 
 ```bash
 uvx --env-file /path/to/illumio.env \
-    --from "git+https://github.com/alexgoller/illumio-mcp-server@v0.15.0" illumio-mcp
+    --from "git+https://github.com/alexgoller/illumio-mcp-server@v0.17.0" illumio-mcp
 ```
 
 Builds from GitHub into uv's cache and runs the `illumio-mcp` console script;
