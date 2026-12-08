@@ -59,7 +59,11 @@ def test_count_matches_expected():
     gated = [n for n, s in TOOL_REGISTRY.items() if s.feature is not None]
     assert len(base) == 56, \
         f"Tool count drifted to {len(base)}; update this test if intentional"
-    assert len(gated) == 6 and all(s.feature == "cloud" for n, s in TOOL_REGISTRY.items() if s.feature), gated
+    per_feature = {}
+    for n, s in TOOL_REGISTRY.items():
+        if s.feature:
+            per_feature[s.feature] = per_feature.get(s.feature, 0) + 1
+    assert per_feature == {"cloud": 3, "cloud-traffic": 3, "console": 18}, per_feature
 
 
 def test_published_tool_reference_is_current():

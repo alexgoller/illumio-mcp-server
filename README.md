@@ -96,6 +96,22 @@ Add the following to the `custom_settings` section:
 }
 ```
 
+## Optional integrations: Illumio Cloud and the Illumio Console
+
+Two integrations exist only when configured; unconfigured, their tools are
+not advertised, not routable and not in the tool reference.
+
+| Feature | Tools | Needs |
+|---|---|---|
+| `cloud` | cloud inventory and labeling (`cloud-get-resources`, `cloud-assign-labels`, `cloud-remove-labels`) | a CloudSecure service account: `CLOUD_API_HOST`, `CLOUD_API_KEY`, `CLOUD_API_SECRET`, `CLOUD_TENANT_ID` |
+| `cloud-traffic` | unified PCE + cloud traffic (`cloud-get-traffic-queries`, `cloud-create-traffic-query`, `cloud-get-traffic-flows`) | a **Unified Console service account** (Console › Access › Service Accounts, Viewer): `CONSOLE_HOST`, `CLOUD_TRAFFIC_API_KEY`, `CLOUD_TRAFFIC_API_SECRET` |
+
+Step-by-step setup, what each key is and is not, and how to tell it worked:
+[docs/operations/cloud-platform.md](docs/operations/cloud-platform.md). The
+Console's own API (`/api/public/v3`: users, roles, service accounts, API keys,
+access review) ships as feature `console` on the same `CONSOLE_HOST` with the
+PCE key -- see [docs/operations/console.md](docs/operations/console.md).
+
 ## No clone: run it with uvx
 
 `uvx` builds the server from GitHub into its cache and runs the console script;

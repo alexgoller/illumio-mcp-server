@@ -154,6 +154,73 @@ Required for HTTP auth mode (the server refuses to start without `MCP_CONFIRM_HM
 
 ---
 
+## Optional integrations: Console, unified traffic, cloud inventory
+
+Three features that exist only when configured. Unconfigured, their tools are
+not advertised, not routable and absent from the tool reference; a feature
+whose variables are all set switches its tools on at the next start.
+
+| Var | Feature | Required when | Meaning |
+|---|---|---|---|
+| `CONSOLE_HOST` | `console`, `cloud-traffic` | either feature | the tenant's Console, e.g. `se13.illumio.ai` (tenant specific; not derivable from the PCE host) |
+| `API_KEY` / `API_SECRET` | `console` | — | the PCE key above; it must hold the Owner role in the Console |
+| `CONSOLE_TLS_VERIFY` | `console` | optional, default `true` | `false` for a private Console with its own CA |
+| `CLOUD_TRAFFIC_API_KEY` / `CLOUD_TRAFFIC_API_SECRET` | `cloud-traffic` | the feature | a **Unified Console service account** (Console › Access › Service Accounts, role Viewer). Not a user key, not a CloudSecure key |
+| `CLOUD_TRAFFIC_API_HOST` | `cloud-traffic` | optional | only if the traffic API is served somewhere other than `CONSOLE_HOST` |
+| `CLOUD_API_HOST` | `cloud` | the feature | e.g. `https://cloud.illum.io` |
+| `CLOUD_API_KEY` / `CLOUD_API_SECRET` | `cloud` | the feature | a CloudSecure service-account key pair |
+| `CLOUD_TENANT_ID` | `cloud` | the feature | the tenant the key belongs to (sent to the traffic API too when set) |
+| `CLOUD_TLS_VERIFY` | `cloud` | optional, default `true` | `false` for a private endpoint with its own CA |
+| `MCP_HIDE_FEATURES` | all | optional | comma-separated feature names to switch off while still configured, e.g. `cloud,cloud-traffic,console` |
+
+| Feature | Adds | Page |
+|---|---|---|
+| `console` | 18 `console-*` tools: users, roles, service accounts, API keys, external groups, access restrictions, settings, access review | [Illumio Console](console.md) |
+| `cloud-traffic` | 3 tools: unified PCE + cloud traffic queries and download | [Cloud Platform](cloud-platform.md), with the step-by-step service-account setup |
+| `cloud` | 3 tools: cloud inventory and labeling | [Cloud Platform](cloud-platform.md) |
+
+### Full example (stdio, everything on)
+
+```bash
+# --- PCE (required) --------------------------------------------------------
+PCE_HOST=demo100.illum.io
+PCE_PORT=443
+PCE_ORG_ID=1
+API_KEY=api_...                    # a PCE API key (user or service account)
+API_SECRET=...
+PCE_TLS_VERIFY=true
+
+# --- Illumio Console: feature `console` -------------------------------------
+CONSOLE_HOST=se13.illumio.ai       # reuses API_KEY/API_SECRET; Owner role in the Console
+CONSOLE_TLS_VERIFY=true
+
+# --- Unified traffic: feature `cloud-traffic` --------------------------------
+# A Unified Console service account (Console > Access > Service Accounts,
+# role Viewer). Served by CONSOLE_HOST.
+CLOUD_TRAFFIC_API_KEY=api_...
+CLOUD_TRAFFIC_API_SECRET=...
+
+# --- Cloud inventory and labeling: feature `cloud` ---------------------------
+CLOUD_API_HOST=https://cloud.illum.io
+CLOUD_API_KEY=cloud_...            # a CloudSecure service account
+CLOUD_API_SECRET=...
+CLOUD_TENANT_ID=...
+CLOUD_TLS_VERIFY=true
+
+# --- server knobs (defaults shown) -------------------------------------------
+MCP_LOG_LEVEL=INFO
+MCP_TOOL_TIMEOUT_SECONDS=300
+MCP_PCE_REQUEST_TIMEOUT=30
+MCP_PCE_RETRIES=1
+```
+
+With all four blocks set the server advertises 56 + 18 + 3 + 3 = 80 tools;
+with the PCE block alone, 56. The same values go in the `env` block of a
+Claude Desktop or Claude Code MCP entry, or in the file passed to
+`uvx --env-file`.
+
+---
+
 ## Generate all the secrets at once
 
 ```bash
