@@ -178,9 +178,11 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
     "cloud-get-resources":        ToolSpec(handle_cloud_get_resources,        roles=ALL_ROLES, requires_pce=False, feature="cloud"),
     "cloud-assign-labels":        ToolSpec(handle_cloud_assign_labels,        roles=_OP_ADMIN, requires_pce=False, mutating=True, feature="cloud"),
     "cloud-remove-labels":        ToolSpec(handle_cloud_remove_labels,        roles=_OP_ADMIN, requires_pce=False, mutating=True, feature="cloud"),
-    "cloud-get-traffic-queries":  ToolSpec(handle_cloud_get_traffic_queries,  roles=ALL_ROLES, requires_pce=False, feature="cloud"),
-    "cloud-create-traffic-query": ToolSpec(handle_cloud_create_traffic_query, roles=ALL_ROLES, requires_pce=False, mutating=True, feature="cloud"),
-    "cloud-get-traffic-flows":    ToolSpec(handle_cloud_get_traffic_flows,    roles=ALL_ROLES, requires_pce=False, feature="cloud"),
+    # Unified traffic (FQS) wants a Unified Console service account, a
+    # different identity from the Cloud API key, so it is its own feature.
+    "cloud-get-traffic-queries":  ToolSpec(handle_cloud_get_traffic_queries,  roles=ALL_ROLES, requires_pce=False, feature="cloud-traffic"),
+    "cloud-create-traffic-query": ToolSpec(handle_cloud_create_traffic_query, roles=ALL_ROLES, requires_pce=False, mutating=True, feature="cloud-traffic"),
+    "cloud-get-traffic-flows":    ToolSpec(handle_cloud_get_traffic_flows,    roles=ALL_ROLES, requires_pce=False, feature="cloud-traffic"),
 }
 
 

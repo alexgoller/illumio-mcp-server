@@ -15,7 +15,7 @@ from .context import ToolContext
 from .pce import get_pce_from_env
 from .changelog import changelog_path
 from .tools import TOOL_REGISTRY, visible_tools
-from .tools.cloud_defs import cloud_tool_definitions
+from .tools.cloud_defs import cloud_tool_definitions, cloud_traffic_tool_definitions
 from .features import feature_enabled
 from .auth.audit import AuditEntry, NullAuditLog
 
@@ -3967,6 +3967,8 @@ rollouts. Returns a ranked list with scores, classification tiers, and connectiv
     ]
     if feature_enabled("cloud"):
         tools.extend(cloud_tool_definitions())
+    if feature_enabled("cloud-traffic"):
+        tools.extend(cloud_traffic_tool_definitions())
     return _annotate_mutating(tools)
 
 # Sensitive-argument redaction lives in log_scrub so tool handlers can use it

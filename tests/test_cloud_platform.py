@@ -19,21 +19,22 @@ from illumio_mcp.context import ToolContext
 from illumio_mcp.tools import TOOL_REGISTRY, visible_tools
 from illumio_mcp.tools import cloud_inventory, cloud_labeling, cloud_traffic
 
-CLOUD_NAMES = {"cloud-get-resources", "cloud-assign-labels", "cloud-remove-labels",
-               "cloud-get-traffic-queries", "cloud-create-traffic-query", "cloud-get-traffic-flows"}
+CLOUD_NAMES = {"cloud-get-resources", "cloud-assign-labels", "cloud-remove-labels"}
+TRAFFIC_NAMES = {"cloud-get-traffic-queries", "cloud-create-traffic-query", "cloud-get-traffic-flows"}
 ENV = {"CLOUD_API_HOST": "https://cloud.example", "CLOUD_API_KEY": "k", "CLOUD_API_SECRET": "s", "CLOUD_TENANT_ID": "t-1"}
+TRAFFIC_ENV = {"CONSOLE_HOST": "se13.example", "CLOUD_TRAFFIC_API_KEY": "sa-key", "CLOUD_TRAFFIC_API_SECRET": "sa-secret"}
 
 
 @pytest.fixture
 def unconfigured(monkeypatch):
-    for v in ENV: monkeypatch.delenv(v, raising=False)
+    for v in {**ENV, **TRAFFIC_ENV}: monkeypatch.delenv(v, raising=False)
     monkeypatch.delenv("MCP_HIDE_FEATURES", raising=False)
     cloud_client.reset_clients()
 
 
 @pytest.fixture
 def configured(monkeypatch):
-    for k, v in ENV.items(): monkeypatch.setenv(k, v)
+    for k, v in {**ENV, **TRAFFIC_ENV}.items(): monkeypatch.setenv(k, v)
     monkeypatch.delenv("MCP_HIDE_FEATURES", raising=False)
     cloud_client.reset_clients()
 
@@ -47,16 +48,17 @@ async def _advertised():
 # --- gating -------------------------------------------------------------------
 
 def test_registry_always_carries_the_specs_but_marks_them_as_a_feature():
-    assert CLOUD_NAMES <= set(TOOL_REGISTRY)
+    assert CLOUD_NAMES | TRAFFIC_NAMES <= set(TOOL_REGISTRY)
     assert all(TOOL_REGISTRY[n].feature == "cloud" and not TOOL_REGISTRY[n].requires_pce for n in CLOUD_NAMES)
+    assert all(TOOL_REGISTRY[n].feature == "cloud-traffic" and not TOOL_REGISTRY[n].requires_pce for n in TRAFFIC_NAMES)
     assert TOOL_REGISTRY["cloud-assign-labels"].mutating and TOOL_REGISTRY["cloud-create-traffic-query"].mutating
     assert not TOOL_REGISTRY["cloud-get-resources"].mutating
 
 
 def test_unconfigured_feature_is_invisible_everywhere(unconfigured):
-    assert not features.feature_enabled("cloud")
-    assert not (CLOUD_NAMES & set(visible_tools()))
-    assert not (CLOUD_NAMES & asyncio.run(_advertised()))
+    assert not features.feature_enabled("cloud") and not features.feature_enabled("cloud-traffic")
+    assert not ((CLOUD_NAMES | TRAFFIC_NAMES) & set(visible_tools()))
+    assert not ((CLOUD_NAMES | TRAFFIC_NAMES) & asyncio.run(_advertised()))
 
 
 @pytest.mark.asyncio
@@ -72,9 +74,22 @@ async def test_unconfigured_cloud_tool_is_an_ordinary_unknown_tool(unconfigured)
 
 
 def test_configured_feature_is_visible_and_advertised(configured):
-    assert features.feature_enabled("cloud")
-    assert CLOUD_NAMES <= set(visible_tools())
-    assert CLOUD_NAMES <= asyncio.run(_advertised())
+    assert features.feature_enabled("cloud") and features.feature_enabled("cloud-traffic")
+    assert CLOUD_NAMES | TRAFFIC_NAMES <= set(visible_tools())
+    assert CLOUD_NAMES | TRAFFIC_NAMES <= asyncio.run(_advertised())
+
+
+def test_traffic_is_its_own_feature(monkeypatch, unconfigured):
+    """The Cloud API key is the wrong identity for FQS, so a tenant with only
+    that key gets inventory and labeling and no traffic tools -- not three
+    tools that answer 500."""
+    for k, v in ENV.items(): monkeypatch.setenv(k, v)
+    assert features.feature_enabled("cloud") and not features.feature_enabled("cloud-traffic")
+    assert CLOUD_NAMES <= set(visible_tools()) and not (TRAFFIC_NAMES & set(visible_tools()))
+    monkeypatch.setenv("CLOUD_TRAFFIC_API_KEY", "k"); monkeypatch.setenv("CLOUD_TRAFFIC_API_SECRET", "s")
+    assert not features.feature_enabled("cloud-traffic"), "a key without a Console host is not configured"
+    monkeypatch.setenv("CONSOLE_HOST", "se13.example")
+    assert TRAFFIC_NAMES <= set(visible_tools())
 
 
 def test_partial_configuration_is_not_configured(monkeypatch, unconfigured):
@@ -83,8 +98,8 @@ def test_partial_configuration_is_not_configured(monkeypatch, unconfigured):
 
 
 def test_hide_switch_overrides_configuration(configured, monkeypatch):
-    monkeypatch.setenv("MCP_HIDE_FEATURES", "cloud")
-    assert not features.feature_enabled("cloud") and not (CLOUD_NAMES & set(visible_tools()))
+    monkeypatch.setenv("MCP_HIDE_FEATURES", "cloud,cloud-traffic")
+    assert not features.feature_enabled("cloud") and not ((CLOUD_NAMES | TRAFFIC_NAMES) & set(visible_tools()))
 
 
 def test_docs_generator_never_lists_feature_tools():
@@ -114,6 +129,10 @@ def cloud_server(monkeypatch):
     _Handler.seen.clear()
     monkeypatch.setenv("CLOUD_API_HOST", f"http://127.0.0.1:{srv.server_port}/"); monkeypatch.setenv("CLOUD_API_KEY", "key1")
     monkeypatch.setenv("CLOUD_API_SECRET", "sec1"); monkeypatch.setenv("CLOUD_TENANT_ID", "tenant-9")
+    monkeypatch.setenv("CLOUD_TRAFFIC_API_KEY", "sa-key1"); monkeypatch.setenv("CLOUD_TRAFFIC_API_SECRET", "sa-sec1")
+    # FQS is served by the Console, so the traffic client gets the Console host,
+    # here the same fake server on a distinct name to prove which setting wins.
+    monkeypatch.setenv("CONSOLE_HOST", f"http://127.0.0.1:{srv.server_port}"); monkeypatch.delenv("CLOUD_TRAFFIC_API_HOST", raising=False)
     cloud_client.reset_clients()
     yield srv
     srv.shutdown()
@@ -127,14 +146,42 @@ def test_platform_client_uses_basic_auth_and_tenant_header(cloud_server):
     assert headers["X-Tenant-Id"] == "tenant-9" and body == {"max_results": 1}
 
 
-def test_traffic_client_uses_the_same_basic_auth_as_inventory(cloud_server):
-    """The April branch sent x-api-key/x-api-secret; cloud.illum.io answers
-    401 to that and authenticates Basic + X-Tenant-Id (measured 2026-11-08)."""
+def test_traffic_client_authenticates_as_a_console_service_account(cloud_server):
+    """'Illumio Platform APIs for Cloud' (March 2026): the Unified Traffic API
+    takes a Unified Console service account in x-api-key/x-api-secret, where
+    inventory takes a Cloud service account over Basic auth. Sent the Cloud
+    key over Basic, FQS answered 500 "Failed to authenticate user with Core"
+    for a month and it read as an outage."""
     cloud_client.get_cloud_traffic_client().get_queries()
     method, path, headers, _ = _Handler.seen[-1]
     assert (method, path) == ("GET", "/api/v1/fqs/async_queries/flows")
-    assert headers["Authorization"] == "Basic " + base64.b64encode(b"key1:sec1").decode()
-    assert headers["X-Tenant-Id"] == "tenant-9" and "x-api-key" not in headers
+    assert headers["x-api-key"] == "sa-key1" and headers["x-api-secret"] == "sa-sec1"
+    assert "Authorization" not in headers, "the Cloud key must not be sent to FQS"
+    assert headers["X-Tenant-Id"] == "tenant-9"
+
+
+def test_traffic_client_talks_to_the_console_host_not_cloud(cloud_server, monkeypatch):
+    """Measured 2026-12-08: cloud.illum.io answers 401 to a Console service
+    account; <tenant>.illumio.ai answers the FQS path. CLOUD_API_HOST is the
+    inventory host and must not be used for traffic."""
+    monkeypatch.setenv("CLOUD_API_HOST", "https://cloud.invalid"); cloud_client.reset_clients()
+    assert cloud_client.get_cloud_traffic_client()._base_url == f"http://127.0.0.1:{cloud_server.server_port}"
+    monkeypatch.setenv("CLOUD_TRAFFIC_API_HOST", "override.example"); cloud_client.reset_clients()
+    assert cloud_client.get_cloud_traffic_client()._base_url == "https://override.example", "a bare host gets https"
+
+
+def test_traffic_client_refuses_to_fall_back_to_the_cloud_key(cloud_server, monkeypatch):
+    monkeypatch.delenv("CLOUD_TRAFFIC_API_KEY"); cloud_client.reset_clients()
+    with pytest.raises(RuntimeError, match="Unified Console service account"):
+        cloud_client.get_cloud_traffic_client()
+
+
+def test_wrong_identity_error_names_the_fix(monkeypatch):
+    class Fake:
+        def get_queries(self): raise RuntimeError("HTTP 500: Failed to authenticate user with Core")
+    monkeypatch.setattr(cloud_traffic, "get_cloud_traffic_client", lambda: Fake())
+    out = json.loads(cloud_traffic.handle_cloud_get_traffic_queries(_ctx(), {})[0].text)
+    assert "Console service account" in out["hint"] and "CLOUD_TRAFFIC_API_KEY" in out["hint"]
 
 
 def test_clients_carry_bounded_retries_and_a_timeout(cloud_server):
@@ -191,7 +238,9 @@ def test_traffic_query_lifecycle_and_flow_grouping(monkeypatch):
     class Fake:
         def get_queries(self): return {"info": [{"query_id": "q1", "status": "completed", "matches_count": 3, "result": "/dl/q1",
                                                   "query_parameters": {"query_name": "n"}}]}
-        def create_query(self, body): created.append(body); return {"info": [{"query_id": "q2", "status": "running"}]}
+        # Measured 2026-12-08: create answers a dict under `info`, the list
+        # endpoint a list (and `{}` when empty). The document shows lists.
+        def create_query(self, body): created.append(body); return {"info": {"query_id": "q2", "status": "in_progress"}}
         def download_flows(self, uuid, offset=0, limit=5000):
             f = lambda n: {"src": {"ip": "10.0.0.1", "workload": {"hostname": "web01"}}, "dst": {"ip": "10.0.0.2", "cloud_resource": {"resource_uuid": "r-db", "type": "rds"}},
                            "service": {"port": 5432, "proto": 6}, "policy_decision": "allowed", "num_connections": n, "timestamp_range": {}}
@@ -202,9 +251,16 @@ def test_traffic_query_lifecycle_and_flow_grouping(monkeypatch):
                                                            "flows_count": None, "created_at": None, "updated_at": None, "download_url": "/dl/q1"}
     c = json.loads(cloud_traffic.handle_cloud_create_traffic_query(_ctx(), {"start_date": "2026-11-01T00:00:00Z", "end_date": "2026-11-07T00:00:00Z",
                                                                              "policy_decisions": ["blocked"]})[0].text)
-    assert c["query_id"] == "q2" and created[0]["policy_decisions"] == ["blocked"] and created[0]["sources"] == {"include": []}
+    assert c["query_id"] == "q2" and c["status"] == "in_progress"
+    assert created[0]["policy_decisions"] == ["blocked"] and created[0]["sources"] == {"include": []}
+    class Empty:
+        def get_queries(self): return {}
+    monkeypatch.setattr(cloud_traffic, "get_cloud_traffic_client", lambda: Empty())
+    assert json.loads(cloud_traffic.handle_cloud_get_traffic_queries(_ctx(), {})[0].text)["total_queries"] == 0
+    monkeypatch.setattr(cloud_traffic, "get_cloud_traffic_client", lambda: Fake())
     assert "error" in json.loads(cloud_traffic.handle_cloud_create_traffic_query(_ctx(), {"start_date": "x"})[0].text)
     d = json.loads(cloud_traffic.handle_cloud_get_traffic_flows(_ctx(), {"query_id": "q1"})[0].text)
     rows = [dict(zip(d["columns"], r)) for r in d["data"]]
     assert d["total_flows"] == 2 and d["total_grouped_rows"] == 1 and rows[0]["num_connections"] == 12
     assert rows[0]["src_name"] == "web01" and rows[0]["dst_type"] == "cloud:rds"
+    assert {"process_name", "user_name", "origin"} <= set(d["columns"]), "the unified view's extra columns survive grouping"

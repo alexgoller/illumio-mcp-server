@@ -51,9 +51,16 @@ def cloud_tool_definitions() -> list[types.Tool]:
             description="Remove Illumio labels from cloud resources identified by csp_id. System labels cannot be removed.",
             inputSchema={"type": "object", "properties": {"assignments": _ASSIGNMENTS}, "required": ["assignments"]},
         ),
+    ]
+
+
+def cloud_traffic_tool_definitions() -> list[types.Tool]:
+    """The Unified Traffic (FQS) tools: feature `cloud-traffic`, which wants a
+    Unified Console service account rather than the Cloud API key."""
+    return [
         types.Tool(
             name="cloud-get-traffic-queries",
-            description="List the unified-traffic async queries: query_id, status (running/completed), match counts, download URL. Run before cloud-get-traffic-flows.",
+            description="List the unified-traffic (FQS) async queries: query_id, status (running/completed), match counts, download URL. Run before cloud-get-traffic-flows. Authenticates as a Unified Console service account (CLOUD_TRAFFIC_API_KEY/SECRET).",
             inputSchema={"type": "object", "properties": {}},
         ),
         types.Tool(
