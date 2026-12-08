@@ -99,3 +99,15 @@ to forget, which is how the advertised tool list once drifted from the registry.
 ```
 
 Bump `version` in `pyproject.toml` to match the new heading.
+
+---
+
+## Where the changelog lives
+
+The full history is `CHANGELOG.md` at the repository root, in Keep a Changelog
+format, one section per release with its date and an **Unlearn** list:
+[CHANGELOG.md on GitHub](https://github.com/alexgoller/illumio-mcp-server/blob/main/CHANGELOG.md).
+Releases are tagged `vX.Y.Z` and published on the
+[releases page](https://github.com/alexgoller/illumio-mcp-server/releases), each
+with a Docker image. The landing page carries a short *What's new* for the latest
+releases.
