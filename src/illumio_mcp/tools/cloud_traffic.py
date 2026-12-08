@@ -16,8 +16,11 @@ logger = logging.getLogger('illumio_mcp')
 def _row(flow: dict) -> dict:
     src, dst, svc = flow.get("src") or {}, flow.get("dst") or {}, flow.get("service") or {}
     row = {"src_ip": src.get("ip"), "dst_ip": dst.get("ip"), "proto": svc.get("proto"), "port": svc.get("port"),
+           "process_name": svc.get("process_name"), "user_name": svc.get("user_name"),
            "policy_decision": flow.get("policy_decision"), "boundary_decision": flow.get("boundary_decision"),
-           "num_connections": flow.get("num_connections", 0), "flow_direction": flow.get("flow_direction")}
+           "num_connections": flow.get("num_connections", 0), "flow_direction": flow.get("flow_direction"),
+           # Which side of the unified view the row came from (PCE or cloud).
+           "origin": flow.get("origin")}
     for side, ep in (("src", src), ("dst", dst)):
         wl, cr = ep.get("workload"), ep.get("cloud_resource")
         if wl:
@@ -31,6 +34,14 @@ def _row(flow: dict) -> dict:
     return row
 
 
+def _infos(resp: dict) -> list[dict]:
+    """`info` is a list on the list endpoint and a DICT on create -- measured
+    2026-12-08 on se13; the document shows a list for both. An empty list
+    endpoint answers `{}` with no `info` at all."""
+    info = (resp or {}).get("info")
+    return info if isinstance(info, list) else [info] if info else []
+
+
 def _query_summary(q: dict) -> dict:
     return {"query_id": q.get("query_id"), "status": q.get("status"),
             "query_name": (q.get("query_parameters") or {}).get("query_name"),
@@ -38,16 +49,27 @@ def _query_summary(q: dict) -> dict:
             "created_at": q.get("created_at"), "updated_at": q.get("updated_at"), "download_url": q.get("result")}
 
 
+# What FQS says when the caller is not a Unified Console service account.
+# Measured 2026-12-08 with the Cloud API key: create -> the first, list -> the
+# second. Both are 500s, so without this they read as an outage.
+_WRONG_IDENTITY = ("Failed to authenticate user with Core", "Failed to read CSI value")
+
+
 def _error(e: Exception) -> list:
     msg = f"Failed in Cloud traffic API: {describe_error(e)}"
     logger.error(msg, exc_info=True)
-    return [types.TextContent(type="text", text=json.dumps({"error": msg}))]
+    out = {"error": msg}
+    if any(marker in msg for marker in _WRONG_IDENTITY):
+        out["hint"] = ("The Unified Traffic API authenticates as a Unified Console service "
+                       "account (Console > Access > Service Accounts), not the Cloud API key. "
+                       "Check CLOUD_TRAFFIC_API_KEY / CLOUD_TRAFFIC_API_SECRET.")
+    return [types.TextContent(type="text", text=json.dumps(out))]
 
 
 def handle_cloud_get_traffic_queries(ctx, arguments: dict) -> list:
     logger.debug("CLOUD GET TRAFFIC QUERIES")
     try:
-        queries = get_cloud_traffic_client().get_queries().get("info") or []
+        queries = _infos(get_cloud_traffic_client().get_queries())
         return [types.TextContent(type="text", text=json.dumps(
             {"total_queries": len(queries), "queries": [_query_summary(q) for q in queries]}, indent=2))]
     except Exception as e:
@@ -70,7 +92,7 @@ def handle_cloud_create_traffic_query(ctx, arguments: dict) -> list:
             if key in arguments:
                 body[key] = arguments[key]
         resp = get_cloud_traffic_client().create_query(body)
-        queries = resp.get("info") or []
+        queries = _infos(resp)
         out = ({"message": "Traffic query created", **_query_summary(queries[0])} if queries
                else {"message": "Traffic query submitted", "response": resp})
         return [types.TextContent(type="text", text=json.dumps(out, indent=2))]
@@ -92,7 +114,8 @@ def handle_cloud_get_traffic_flows(ctx, arguments: dict) -> list:
                 "message": "No traffic flows returned; the query may still be running (cloud-get-traffic-queries shows status)",
                 "query_id": query_id, "offset": offset, "limit": limit}))]
         df = pd.DataFrame([_row(f) for f in flows])
-        keys = [c for c in ("src_ip", "dst_ip", "proto", "port", "policy_decision", "boundary_decision",
+        keys = [c for c in ("src_ip", "dst_ip", "proto", "port", "process_name", "user_name",
+                            "policy_decision", "boundary_decision", "origin",
                             "src_name", "dst_name", "src_type", "dst_type") if c in df.columns]
         if keys and "num_connections" in df.columns:
             df = (df.groupby(keys, dropna=False)["num_connections"].sum().reset_index()

@@ -22,6 +22,112 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.17.0] — 2026-12-08
+
+Illumio Console and unified traffic together: the Console's own API, and the
+traffic API that turned out to live on the Console host and want a Console
+service account.
+
+### Added
+
+- **Illumio Console tools, configuration-enabled.** The Console
+  (`https://<tenant>.illumio.ai`, API `/api/public/v3`) owns what moved out
+  of the PCE: users and their roles, external (IdP) groups, service accounts,
+  API keys, access restrictions and the tenant's authentication, session and
+  API-key settings. It authenticates with the PCE API key, so one setting
+  turns the feature on; without it the server behaves as if the tools had
+  never been written, like the Cloud Platform set. Eighteen tools: eight
+  reads including `console-access-review` (who holds Owner, inactive users,
+  MFA and SSO state, keys that never expire or were never used or outlive the
+  key policy, unrestricted service accounts) and ten writes for users,
+  service accounts and their keys, access restrictions and external groups.
+  A duplicate is answered as a conflict with the existing id, never adopted.
+  Verified on a live tenant, reads and the write lifecycles. Configuration is
+  in `docs/operations/console.md`, intentionally outside the navigation.
+
+### Fixed
+
+- **Unified traffic (FQS) authenticates as a Unified Console service
+  account.** "Illumio Platform APIs for Cloud" (March 2026) gives the traffic
+  API its own identity -- a Console service account in `x-api-key` /
+  `x-api-secret` -- where inventory and labeling take the Cloud service
+  account over Basic auth. We sent the Cloud key to both, and FQS answered
+  `500 Failed to authenticate user with Core` on create and `500 Failed to
+  read CSI value` on list, which read as an entitlement problem for a month.
+  It is also served by the Console host (`CONSOLE_HOST`, the same one the
+  Console tools use), not by `cloud.illum.io`, which answers 401 to any
+  Console key. The three `cloud-*-traffic-*` tools are now the
+  `cloud-traffic` feature, configured by `CONSOLE_HOST` plus
+  `CLOUD_TRAFFIC_API_KEY` / `CLOUD_TRAFFIC_API_SECRET`; the tools name the
+  fix when they see either error. The check is literal: a user API key is
+  refused by name ("Service account does not exist"), however many roles it
+  holds; the key must be issued by Console > Access > Service Accounts, and
+  Viewer is enough. Verified live: list, a one-day query (601 matches, 400
+  flows) and download.
+
+- **`cloud-create-traffic-query` no longer fails on a successful create.**
+  The platform answers create with `info` as a dict where the document shows
+  a list, and an empty list endpoint answers `{}`; indexing `[0]` into the
+  dict became "missing required argument 0". Both shapes are accepted, and
+  flow rows now carry `process_name`, `user_name` and `origin`.
+
+### Unlearn
+
+- **A tenant configured with only `CLOUD_API_*` no longer has the three
+  traffic tools.** They appear when the Console service-account key is set.
+  Inventory and labeling are unchanged.
+
+---
+
+## [0.16.0] — 2026-12-06
+
+### Added
+
+- **EC2 and the rest of AWS are attributed.** `aws-ec2` and `aws` join the
+  table. EC2 was excluded as "somewhere in AWS, not worth the bytes" until a
+  live estate showed 67 of one user's 109 external destinations were EC2
+  addresses -- unattributed, each its own bucket. Coarse is better than 67
+  anonymous hosts: that user now has 36 external destinations, one of them
+  `aws-ec2`. `aws-ec2` yields any prefix a named service also claims (AWS lists
+  `15.177.0.0/18` under both EC2 and Route 53 health checks); `aws` is the
+  `AMAZON` superset minus everything named, so nothing is published twice.
+
+- **Twelve more providers**, each from its own list: `oracle-cloud`,
+  `digitalocean`, `linode` (clouds, ambiguous); `zscaler`, `okta`, `datadog`,
+  `stripe`, `stripe-webhooks` (vendor-published, likely); `apple` and `meta`
+  (RDAP, likely). Okta and Stripe webhooks are addresses the vendor connects
+  **from**, so a hit as a source is the vendor reaching a workload --
+  `docs/operations/destination-attribution.md` has the direction table.
+
+### Changed
+
+- **Every bucket is collapsed** -- adjacent and contained prefixes merged --
+  before it ships. Same address space, a third of the entries: S3 1,155 -> 745,
+  Google Cloud 1,153 -> 495, Okta 6,571 -> 2,278. The table is 40 providers,
+  11,184 prefixes, 315 KB (was 28 / 4,331 / 125 KB) and loads in under
+  half a second. Lookup is unaffected: a merged supernet is still shorter than
+  any more-specific range another provider holds inside it.
+
+- **The refresh retries rdap.org.** It answers 429 after about ten quick
+  lookups and resets connections under load; the table now has ten RDAP seeds.
+  Unretried, a vendor shipped with part of its space or none of it -- two of
+  Meta's five blocks on the first run.
+
+### Unlearn
+
+- **An EC2 address now attributes as `aws-ec2` (ambiguous)**, not nothing. A
+  session that read "no attribution" as "unknown host" should read `aws-ec2`
+  as "a tenant on AWS, which one is not knowable from the address". Cursor,
+  Slack and anything else that resolves into EC2 now reports as `aws-ec2`.
+- **Identity-graph external destinations shrink again.** Hosts that were
+  separate `1.2.3.4 (internet)` entries collapse into `aws-ec2 (internet)`,
+  `oracle-cloud (internet)` and so on; `external_destinations` drops
+  accordingly. The per-address view is still in `get-traffic-flows`.
+- **Range counts in the table are collapsed counts.** `aws-s3` at 745 is the
+  same address space as Amazon's 1,155 published prefixes, not a subset.
+
+---
+
 ## [0.15.0] — 2026-11-10
 
 ### Added
