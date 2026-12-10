@@ -22,6 +22,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **IP list FQDNs accept nested wildcards** (`*.*.cdp.microsoft.com`). The
+  PCE takes one `*` per DNS label and Microsoft publishes endpoints that way,
+  but the shape check allowed only one leading `*.`, so `create-iplist` and
+  `update-iplist` refused entries the PCE would have accepted.
+
+---
+
 ## [0.17.1] — 2026-12-08
 
 ### Fixed
