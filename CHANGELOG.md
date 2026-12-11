@@ -22,9 +22,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased]
+## [0.17.2] — 2026-12-11
+
+Two fixes from David Killian (#96, #97).
 
 ### Fixed
+
+- **FQDN IP lists accept nested wildcards** (`*.*.cdp.microsoft.com`). The PCE
+  takes one `*` per DNS label and Microsoft publishes Windows Update and CDP
+  endpoints in that form; the shape check allowed a single leading `*.` and
+  refused the rest. Any number of leading `*.` labels is accepted. (#96)
 
 - **Several IPs in one traffic include filter are ORed.** A list made only
   of IPs / CIDR blocks became one AND-block, and one endpoint has one address,
