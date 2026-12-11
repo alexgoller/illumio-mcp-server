@@ -65,6 +65,16 @@ You: What changed in payments/prod since last month?
 
 ## What's new
 
+**0.17.2** (11 Dec 2026) — Traffic filters that mean what you typed, from David
+Killian: several IPs in one include list are *any of them* (they were ANDed into a
+condition no endpoint could meet), CIDR blocks work as filters, and
+`get-traffic-flows` pulls 10,000 flows before grouping instead of 500 — on a live
+estate, 7,097 flows where there used to be 500 — and says `pce_cap_hit` when the
+window was not fully covered. FQDN IP lists accept nested wildcards
+(`*.*.cdp.microsoft.com`). 0.17.1: `cloud-get-resources` answers with the shape of
+the inventory (4 KB) instead of 500 rows, and pages from there.
+[Traffic analysis →](traffic-analysis) · [Cloud platform →](operations/cloud-platform)
+
 **0.17.0** (8 Dec 2026) — Two optional integrations, on when configured and
 invisible otherwise. **Illumio Console:** 18 `console-*` tools for users, roles,
 service accounts, API keys, external groups, access restrictions, settings and an
