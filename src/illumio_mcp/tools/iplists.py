@@ -29,8 +29,10 @@ def _fqdn_dict(f) -> dict:
     return {"fqdn": getattr(f, "fqdn", None), "description": getattr(f, "description", None)}
 
 
-_FQDN_RE = re.compile(r"^(\*\.)?([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9-]{1,63}$|"
-                      r"^(\*\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+# The PCE accepts nested wildcards (*.*.example.com: one '*' matches one DNS
+# label), so allow any number of leading '*.' labels, not just one.
+_FQDN_RE = re.compile(r"^(\*\.)*([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9-]{1,63}$|"
+                      r"^(\*\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
 
 def _fqdn_entries(arguments: dict) -> list[dict]:
@@ -53,7 +55,7 @@ def _fqdn_entries(arguments: dict) -> list[dict]:
         name = str(name or "").strip()
         if not _FQDN_RE.match(name):
             raise ValueError(f"{item!r} is not a valid FQDN: use a hostname like api.example.com, "
-                             f"or a wildcard like *.example.com (no scheme, path or spaces)")
+                             f"or a wildcard like *.example.com or *.*.example.com (no scheme, path or spaces)")
         entry = {"fqdn": name}
         if desc:
             entry["description"] = str(desc)

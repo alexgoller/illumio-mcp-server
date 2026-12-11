@@ -116,3 +116,10 @@ def test_update_without_fqdns_leaves_them_alone():
     out = json.loads(handle_update_iplist(ctx, {"name": "x", "description": "renamed"})[0].text)
     assert "fqdns" not in pce.ip_lists.updated[0][1]
     assert [f["fqdn"] for f in out["fqdns"]] == ["keep.example.com"]
+
+
+@pytest.mark.parametrize("good", ["*.*.windowsupdate.com", "*.*.*.*.*.mp.microsoft.com", "*.*.cdp.microsoft.com"])
+def test_nested_wildcards_are_accepted(good):
+    """The PCE accepts *.*.domain (one '*' per DNS label); the shape check must too."""
+    out, pce = _create({"name": "x", "fqdns": [good]})
+    assert "error" not in out, out
