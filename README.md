@@ -119,7 +119,7 @@ nothing to clone, no virtualenv to manage, and a tag pins the version:
 
 ```bash
 uvx --env-file /path/to/illumio.env \
-    --from "git+https://github.com/alexgoller/illumio-mcp-server@v0.17.0" illumio-mcp
+    --from "git+https://github.com/alexgoller/illumio-mcp-server@v0.17.2" illumio-mcp
 ```
 
 `--env-file` is how credentials reach it: there is no repository directory, so
@@ -133,7 +133,7 @@ Register it with Claude Code the same way, replacing the `uv --directory` form:
 ```bash
 claude mcp add -s user illumio-mcp \
   -- uvx --env-file /path/to/illumio.env \
-     --from "git+https://github.com/alexgoller/illumio-mcp-server@v0.17.0" illumio-mcp
+     --from "git+https://github.com/alexgoller/illumio-mcp-server@v0.17.2" illumio-mcp
 ```
 
 Claude Desktop needs the absolute path to `uvx` (it does not inherit your
@@ -144,7 +144,7 @@ Mac):
 "illumio-mcp": {
   "command": "/opt/homebrew/bin/uvx",
   "args": ["--env-file", "/path/to/illumio.env",
-           "--from", "git+https://github.com/alexgoller/illumio-mcp-server@v0.17.0",
+           "--from", "git+https://github.com/alexgoller/illumio-mcp-server@v0.17.2",
            "illumio-mcp"]
 }
 ```
