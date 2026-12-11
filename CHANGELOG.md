@@ -22,6 +22,37 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Several IPs in one traffic include filter are ORed.** A list made only
+  of IPs / CIDR blocks became one AND-block, and one endpoint has one address,
+  so `["9.46.172.20", "9.46.168.13"]` could never match and silently returned
+  nothing. Each address is now its own block. Any other mix (label + IP,
+  labels only) is still ANDed, and caller-built `[[...]]` blocks are untouched.
+- **CIDR blocks work as traffic filters** (`"9.46.168.0/24"` -> `ip_address`),
+  on include and exclude. They fell through every resolver branch and the
+  SDK's inet_aton parser rejected them.
+- **`get-traffic-flows` no longer clamps the PCE query to 500 flows.** It
+  groups (`group_by`) before responding, yet asked the PCE for only
+  `MCP_BUG_MAX_RESULTS` rows, so the grouping covered whatever 500 flows
+  Explorer returned first -- on a busy POC tenant under a day of a 30-day
+  window. It now pulls `max_results` (default 10,000, ceiling
+  `MCP_QUERY_MAX_RESULTS`) and still returns at most 500 grouped rows, busiest
+  first. New response fields `pce_max_results` and `pce_cap_hit`.
+- `get-traffic-flows-summary`'s truncation note named the response cap (500)
+  as the "server ceiling" for `max_results`; it names `MCP_QUERY_MAX_RESULTS`.
+
+### Unlearn
+
+- **`get-traffic-flows` `total_pce_flows: 500` no longer means the PCE stopped
+  there.** The query is wider now; check `pce_cap_hit`. `returned_rows` is
+  still at most 500.
+- **A list of IPs in `include_*` means any of them**, not all of them.
+
+---
+
 ## [0.17.1] — 2026-12-08
 
 ### Fixed

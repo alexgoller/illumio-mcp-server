@@ -21,14 +21,32 @@ from .constants import (
 logger = logging.getLogger('illumio_mcp')
 
 
-def _build_split_response(df, total_pce_flows, total_grouped_rows):
+# Flows get-traffic-flows asks the PCE for when the caller names no limit.
+# Grouping happens afterwards and the response is bounded separately.
+GET_TRAFFIC_FLOWS_DEFAULT_MAX = 10_000
+
+
+def _build_split_response(df, total_pce_flows, total_grouped_rows, *,
+                          max_rows: int | None = None,
+                          pce_max_results: int | None = None):
     """Build a compact MCP response using split format (columns + data arrays).
 
     Split format avoids repeating column names per row — ~60-70% smaller than
     orient='records' for typical traffic data.  Includes metadata so the LLM
     knows whether results were truncated and how much data exists.
+
+    `max_rows` bounds the rows handed back (busiest first), independently of
+    how many flows were pulled from the PCE. `pce_max_results` is the query
+    cap that was sent; when the PCE returned exactly that many flows the
+    window was not fully covered, which `pce_cap_hit` says explicitly.
     """
     df = df.sort_values('num_connections', ascending=False).reset_index(drop=True)
+    if max_rows is not None:
+        df = df.head(max_rows)
+    extra = {}
+    if pce_max_results is not None:
+        extra = {"pce_max_results": pce_max_results,
+                 "pce_cap_hit": total_pce_flows >= pce_max_results}
 
     def _serialize(frame):
         # NaN → null: astype(object) prevents pandas from coercing None back to NaN
@@ -38,6 +56,7 @@ def _build_split_response(df, total_pce_flows, total_grouped_rows):
             "total_rows": total_grouped_rows,
             "returned_rows": len(frame),
             "truncated": len(frame) < total_grouped_rows,
+            **extra,
             "columns": frame.columns.tolist(),
             "data": clean.values.tolist(),
         }, default=str)
@@ -270,6 +289,29 @@ def _is_ip_address(text: str) -> bool:
     return True
 
 
+def _is_ip_network(text: str) -> bool:
+    """A CIDR block such as 10.0.0.0/24. Explorer takes these in the same
+    `ip_address` field as single addresses (the UI's "IP Address/CIDR Block"
+    filter); the SDK's own parser rejects them because it uses inet_aton."""
+    if "/" not in text:
+        return False
+    try:
+        ipaddress.ip_network(text, strict=False)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_address_condition(item) -> bool:
+    """An IP or CIDR filter, as a raw string or already resolved."""
+    if isinstance(item, dict):
+        return set(item) == {"ip_address"}
+    if isinstance(item, str):
+        text = item.strip()
+        return _is_ip_address(text) or _is_ip_network(text)
+    return False
+
+
 def _resolve_filter_block(block, lookup: dict, unresolved: list,
                           *, source: bool = False, rejected: list | None = None):
     """Turn every string filter form into the dict the Explorer API wants.
@@ -311,7 +353,7 @@ def _resolve_filter_block(block, lookup: dict, unresolved: list,
             return {"label": {"href": href}}
         unresolved.append(block)
         return block
-    if _is_ip_address(text):
+    if _is_ip_address(text) or _is_ip_network(text):
         return {"ip_address": text}
     if text.lower() in _TRANSMISSIONS:
         form = {"transmission": text.lower()}
@@ -430,6 +472,11 @@ def _normalise_filter(value):
     So a caller passing ["app=ordering", "env=Production"] means AND, and the
     conditions go into a single block. An omitted filter is [[]] -- matches
     anything -- because [] returns no flows at all.
+
+    The exception is a list made only of IPs / CIDR blocks. One endpoint has
+    one address, so ANDing ["10.0.0.5", "10.0.0.6"] can never match and
+    silently returns nothing; a caller listing addresses means "any of these".
+    Those become one block each (OR).
     """
     if not value:
         return [[]]
@@ -438,6 +485,8 @@ def _normalise_filter(value):
     items = list(value)
     if items and all(isinstance(v, list) for v in items):
         return items          # caller already chose the block structure
+    if len(items) > 1 and all(_is_address_condition(v) for v in items):
+        return [[v] for v in items]
     return [items]
 
 
@@ -1209,8 +1258,15 @@ def handle_get_traffic_flows(ctx, arguments: dict) -> list:
     try:
         pce = ctx.pce
 
-        logger.debug(f"Due to a condition in MCP, max results is set to {MCP_BUG_MAX_RESULTS}")
-        arguments['max_results'] = MCP_BUG_MAX_RESULTS
+        # Two different caps. The QUERY may pull wide: this handler groups
+        # (group_by) before responding, so clamping the PCE query to the
+        # response cap meant the grouping ran over whatever 500 flows Explorer
+        # happened to return first -- on a busy estate under a day of a 30-day
+        # window. The RESPONSE stays bounded at MCP_BUG_MAX_RESULTS rows
+        # (busiest first), which is what protects the context window.
+        max_results = min(int(arguments.get('max_results') or GET_TRAFFIC_FLOWS_DEFAULT_MAX),
+                          MCP_QUERY_MAX_RESULTS)
+        arguments['max_results'] = max_results
 
         unresolved = _resolve_label_filters(pce, arguments)
         problem = _unresolved_error(unresolved, pce)
@@ -1259,7 +1315,9 @@ def handle_get_traffic_flows(ctx, arguments: dict) -> list:
             df['proto'] = df['proto'].map(_proto)
 
         total_grouped_rows = len(df)
-        payload = _build_split_response(df, total_pce_flows=len(all_traffic), total_grouped_rows=total_grouped_rows)
+        payload = _build_split_response(
+            df, total_pce_flows=len(all_traffic), total_grouped_rows=total_grouped_rows,
+            max_rows=MCP_BUG_MAX_RESULTS, pce_max_results=max_results)
         del df
 
         return [types.TextContent(
@@ -1637,7 +1695,7 @@ def handle_get_traffic_flows_summary(ctx, arguments: dict) -> list:
                 f"Hit the {max_results}-row cap, so this is a partial view and "
                 f"the counts below are lower bounds. Narrow the window or add "
                 f"label filters for a complete answer, or raise max_results "
-                f"(server ceiling {MCP_BUG_MAX_RESULTS})."
+                f"(server ceiling {MCP_QUERY_MAX_RESULTS:,})."
             )
         if unresolved:
             summary['unresolved_filters'] = unresolved
