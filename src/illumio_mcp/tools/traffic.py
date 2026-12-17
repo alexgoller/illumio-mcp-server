@@ -13,6 +13,7 @@ from illumio.util import FQDN_REGEX, Transmission
 from ..pce import run_sync
 from ..log_scrub import ScrubbedArgs
 from ..errors import describe_error
+from .. import deadline as tool_deadline
 from ..ip_match import PrefixMatcher
 from .constants import (
     MCP_BUG_MAX_RESULTS, MCP_QUERY_MAX_RESULTS, MCP_MAX_RESPONSE_BYTES,
@@ -524,8 +525,12 @@ def poll_async_query(pce, query_href: str, *, grace: float = ASYNC_RESULT_GRACE_
     completed_without_result_since = None
 
     while True:
+        # The dispatcher's budget for this call. Without it an abandoned call
+        # kept polling for as long as the query stayed non-terminal.
+        tool_deadline.check("polling the async query")
         # Sleep FIRST, as the SDK does. See the docstring.
-        time.sleep(retry_time)
+        left = tool_deadline.remaining()
+        time.sleep(retry_time if left is None else max(0.0, min(retry_time, left)))
         retry_time = min(retry_time * 1.5, 10.0)
 
         response = pce.get(query_href)

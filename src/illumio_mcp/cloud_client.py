@@ -30,7 +30,7 @@ from typing import Optional
 import requests
 from requests.adapters import HTTPAdapter
 
-from .pce import BoundedRetry, PCE_REQUEST_TIMEOUT, PCE_RETRIES
+from .pce import BoundedRetry, PCE_REQUEST_TIMEOUT, PCE_RETRIES, disable_redirects
 
 
 def _settings() -> dict:
@@ -57,6 +57,7 @@ def _session(headers: dict, verify: bool) -> requests.Session:
         total=int(os.getenv("MCP_PCE_RETRIES", PCE_RETRIES)), backoff_factor=1, backoff_max=10.0,
         status_forcelist=[429, 500, 502, 503, 504], respect_retry_after_header=True))
     s.mount("https://", adapter); s.mount("http://", adapter)
+    disable_redirects(s)
     return s
 
 

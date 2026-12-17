@@ -5,6 +5,8 @@ from ..pce import PCE_ORG_ID
 from ..log_scrub import ScrubbedArgs
 from ..errors import describe_error
 
+from ..href_guard import require_href, href_error
+
 logger = logging.getLogger('illumio_mcp')
 
 
@@ -18,10 +20,15 @@ def handle_get_container_workload_profiles(ctx, arguments: dict) -> list:
         pce = ctx.pce
 
         cluster_href = arguments.get("cluster_href")
+        if cluster_href:
+            try:
+                cluster_href = require_href(cluster_href, pce, "container_clusters")
+            except ValueError as e:
+                return href_error(e)
 
         if not cluster_href:
             # List all container clusters first
-            resp = pce.get("/orgs/{}/container_clusters".format(PCE_ORG_ID))
+            resp = pce.get("/orgs/{}/container_clusters".format(pce.org_id))
             clusters = resp.json()
             if not clusters:
                 return [types.TextContent(type="text", text=json.dumps({"message": "No container clusters found", "clusters": []}, indent=2))]
@@ -77,7 +84,10 @@ def handle_update_container_workload_profile(ctx, arguments: dict) -> list:
     try:
         pce = ctx.pce
 
-        profile_href = arguments["profile_href"]
+        try:
+            profile_href = require_href(arguments["profile_href"], pce, "container_workload_profiles")
+        except ValueError as e:
+            return href_error(e)
         payload = {}
         if "managed" in arguments:
             payload["managed"] = arguments["managed"]
@@ -112,11 +122,16 @@ def handle_get_kubernetes_workloads(ctx, arguments: dict) -> list:
         if arguments.get("namespace"):
             params["namespace"] = arguments["namespace"]
 
-        resp = pce.get("/orgs/{}/kubernetes_workloads".format(PCE_ORG_ID), params=params)
+        resp = pce.get("/orgs/{}/kubernetes_workloads".format(pce.org_id), params=params)
         workloads = resp.json()
 
         # Filter by cluster if specified
         cluster_href = arguments.get("cluster_href")
+        if cluster_href:
+            try:
+                cluster_href = require_href(cluster_href, pce, "container_clusters")
+            except ValueError as e:
+                return href_error(e)
         if cluster_href:
             workloads = [w for w in workloads if w.get("container_cluster", {}).get("href") == cluster_href]
 
@@ -158,7 +173,7 @@ def handle_get_container_clusters(ctx, arguments: dict) -> list:
         if arguments.get("name"):
             params["name"] = arguments["name"]
 
-        resp = pce.get("/orgs/{}/container_clusters".format(PCE_ORG_ID), params=params)
+        resp = pce.get("/orgs/{}/container_clusters".format(pce.org_id), params=params)
         clusters = resp.json()
 
         result = []

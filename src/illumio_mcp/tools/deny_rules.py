@@ -7,6 +7,8 @@ from ..service_refs import (
     resolve_ingress_services, windows_qualified_services, ServiceRefError,
 )
 
+from ..href_guard import require_href, href_error
+
 logger = logging.getLogger('illumio_mcp')
 
 
@@ -70,7 +72,10 @@ def handle_create_deny_rule(ctx, arguments: dict) -> list:
         # Find the ruleset
         ruleset_href = None
         if arguments.get("ruleset_href"):
-            ruleset_href = arguments["ruleset_href"]
+            try:
+                ruleset_href = require_href(arguments["ruleset_href"], pce, "rule_sets")
+            except ValueError as e:
+                return href_error(e)
             # Ensure it's a draft href
             if '/active/' in ruleset_href:
                 ruleset_href = ruleset_href.replace('/active/', '/draft/')
@@ -197,7 +202,10 @@ def handle_update_deny_rule(ctx, arguments: dict) -> list:
     try:
         pce = ctx.pce
 
-        href = arguments["href"]
+        try:
+            href = require_href(arguments["href"], pce, "deny_rules")
+        except ValueError as e:
+            return href_error(e)
         if '/active/' in href:
             href = href.replace('/active/', '/draft/')
 
@@ -285,7 +293,10 @@ def handle_delete_deny_rule(ctx, arguments: dict) -> list:
     try:
         pce = ctx.pce
 
-        href = arguments["href"]
+        try:
+            href = require_href(arguments["href"], pce, "deny_rules")
+        except ValueError as e:
+            return href_error(e)
         if '/active/' in href:
             href = href.replace('/active/', '/draft/')
 

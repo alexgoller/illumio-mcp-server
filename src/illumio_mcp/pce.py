@@ -113,6 +113,25 @@ def _bounded_retry() -> Retry:
     )
 
 
+def disable_redirects(session) -> None:
+    """Make every request on `session` refuse to follow redirects.
+
+    None of the APIs this server talks to redirects in normal operation. A
+    redirect is a misconfigured host or an attacker's Location header, and
+    following it moves the request -- credentials attached -- to a destination
+    the host guard never saw (scan 2026-12, finding 4). requests' convenience
+    methods set allow_redirects=True explicitly, so this forces it off rather
+    than defaulting it.
+    """
+    original = session.request
+
+    def request(method, url, **kw):
+        kw["allow_redirects"] = False
+        return original(method, url, **kw)
+
+    session.request = request
+
+
 def _install_bounded_waits(pce: PolicyComputeEngine) -> None:
     """Replace the SDK's retry adapter and request timeout with bounded ones."""
     pce.set_timeout(int(os.getenv("MCP_PCE_REQUEST_TIMEOUT", PCE_REQUEST_TIMEOUT)))
@@ -139,6 +158,7 @@ def build_pce_for(creds: PCECredentials) -> PolicyComputeEngine:
     """
     pce = PolicyComputeEngine(creds.host, port=creds.port, org_id=creds.org_id)
     _install_bounded_waits(pce)
+    disable_redirects(pce._session)
     _install_async_query_resilience(pce)
     pce.set_credentials(creds.api_key, creds.api_secret)
     pce._session.verify = creds.tls_verify

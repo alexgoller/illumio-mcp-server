@@ -3,6 +3,7 @@ import contextvars
 import os
 import json
 import logging
+import threading
 import time
 import mcp.types as types
 from mcp.server.models import InitializationOptions
@@ -18,6 +19,7 @@ from .tools import TOOL_REGISTRY, visible_tools
 from .tools.cloud_defs import cloud_tool_definitions, cloud_traffic_tool_definitions
 from .tools.console_defs import console_tool_definitions
 from .features import feature_enabled
+from . import deadline as tool_deadline
 from .auth.audit import AuditEntry, NullAuditLog
 
 
@@ -4087,9 +4089,25 @@ async def handle_call_tool(name: str, arguments: dict) -> list[types.TextContent
                 "message": "This confirm token has already been used. Mint a fresh one.",
             }, indent=2))]
 
+    # In-flight cap per subject. The handler thread outlives a timeout, so a
+    # caller who keeps starting slow tools could hold every executor thread
+    # (scan 2026-12, finding 7). The deadline below makes abandoned work
+    # stop; this keeps the number of concurrent calls bounded meanwhile.
+    inflight_key = ctx.user_sub or "stdio"
+    if not _inflight_acquire(inflight_key):
+        _audit("denied", "too_many_inflight")
+        return [types.TextContent(type="text", text=json.dumps({
+            "error": "too_many_inflight",
+            "message": (f"You already have {_max_inflight()} tool calls running. "
+                        "Wait for one to finish, or let a timed-out one expire."),
+        }, indent=2))]
+
     try:
         t0 = time.monotonic()
         deadline = _tool_timeout_seconds()
+        # Published to the handler thread: loops that can run long (async
+        # traffic polling) stop at it instead of outliving the caller.
+        deadline_token = tool_deadline.set_deadline(deadline)
         try:
             result = await asyncio.wait_for(
                 asyncio.to_thread(spec.handler, ctx, arguments or {}), deadline)
@@ -4117,6 +4135,40 @@ async def handle_call_tool(name: str, arguments: dict) -> list[types.TextContent
         logger.error(error_msg, exc_info=True)
         _audit("error", str(e)[:200])
         return [types.TextContent(type="text", text=json.dumps({"error": error_msg}, indent=2))]
+    finally:
+        _inflight_release(inflight_key)
+        try:
+            tool_deadline.reset(deadline_token)
+        except (NameError, UnboundLocalError, ValueError):
+            pass
+
+
+_INFLIGHT: dict[str, int] = {}
+_INFLIGHT_LOCK = threading.Lock()
+
+
+def _max_inflight() -> int:
+    try:
+        return max(1, int(os.environ.get("MCP_MAX_INFLIGHT_PER_SUBJECT", "8")))
+    except ValueError:
+        return 8
+
+
+def _inflight_acquire(key: str) -> bool:
+    with _INFLIGHT_LOCK:
+        if _INFLIGHT.get(key, 0) >= _max_inflight():
+            return False
+        _INFLIGHT[key] = _INFLIGHT.get(key, 0) + 1
+        return True
+
+
+def _inflight_release(key: str) -> None:
+    with _INFLIGHT_LOCK:
+        n = _INFLIGHT.get(key, 0) - 1
+        if n <= 0:
+            _INFLIGHT.pop(key, None)
+        else:
+            _INFLIGHT[key] = n
 
 async def run_stdio() -> None:
     """Run the MCP server over stdio. This is the default entry point used by

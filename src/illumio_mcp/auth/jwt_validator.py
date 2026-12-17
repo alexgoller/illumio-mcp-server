@@ -12,6 +12,12 @@ reason on failure.
 """
 from __future__ import annotations
 
+import time
+
+import threading
+
+import os
+
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -74,6 +80,49 @@ def _normalize_groups(token_payload: dict) -> list[str]:
     return []
 
 
+def jwks_timeout_seconds() -> float:
+    raw = os.environ.get("MCP_JWKS_TIMEOUT_SECONDS")
+    try:
+        return float(raw) if raw else 5.0
+    except ValueError:
+        return 5.0
+
+
+class _KeyResolver:
+    """PyJWKClient, with the two things an unauthenticated caller could abuse
+    taken away (scan 2026-12, finding 5).
+
+    PyJWKClient refetches the JWKS on every key miss, and a `kid` is attacker
+    text in an unsigned header, so each request with a fresh `kid` was one
+    outbound fetch of the identity provider. Misses are now remembered for a
+    short while (a real key rotation shows up within that window), and only
+    one refresh runs at a time -- concurrent misses wait for it instead of
+    each starting their own.
+    """
+
+    NEGATIVE_TTL = 60.0
+    MAX_NEGATIVE = 1024
+
+    def __init__(self, jwks_client):
+        self._client = jwks_client
+        self._lock = threading.Lock()
+        self._unknown: dict = {}           # kid -> monotonic expiry
+
+    def __call__(self, kid):
+        now = time.monotonic()
+        with self._lock:
+            expiry = self._unknown.get(kid)
+            if expiry is not None and expiry > now:
+                raise LookupError(f"unknown signing key {kid!r} (cached)")
+            try:
+                return self._client.get_signing_key(kid).key
+            except Exception:
+                if len(self._unknown) >= self.MAX_NEGATIVE:
+                    self._unknown.clear()
+                self._unknown[kid] = now + self.NEGATIVE_TTL
+                raise
+
+
 class JWTValidator:
     """Local JWT validator. Stateless after construction."""
 
@@ -89,8 +138,7 @@ class JWTValidator:
         if key_resolver is not None:
             self._resolve_key = key_resolver
         else:
-            jwks_client = PyJWKClient(config.jwks_url)
-            self._resolve_key = lambda kid: jwks_client.get_signing_key(kid).key
+            self._resolve_key = _KeyResolver(PyJWKClient(config.jwks_url, timeout=jwks_timeout_seconds()))
 
     def validate(self, token: str) -> AuthenticatedUser:
         try:

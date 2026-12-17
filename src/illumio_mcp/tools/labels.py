@@ -5,6 +5,8 @@ import mcp.types as types
 from ..errors import describe_error
 from illumio import Label
 
+from ..href_guard import require_href, href_error
+
 logger = logging.getLogger('illumio_mcp')
 
 
@@ -83,6 +85,11 @@ def handle_update_label(ctx, arguments: dict) -> list:
         pce = ctx.pce
 
         href = arguments.get("href")
+        if href:
+            try:
+                href = require_href(href, pce, "labels")
+            except ValueError as e:
+                return href_error(e)
         key = arguments.get("key")
         value = arguments.get("value")
         new_value = arguments.get("new_value")

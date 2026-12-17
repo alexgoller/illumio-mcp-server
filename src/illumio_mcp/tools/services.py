@@ -7,6 +7,8 @@ from ..log_scrub import ScrubbedArgs
 from ..errors import describe_error
 from ..service_refs import ServiceRefError, normalise_windows_services
 
+from ..href_guard import require_href, href_error
+
 logger = logging.getLogger('illumio_mcp')
 
 
@@ -218,7 +220,10 @@ def handle_update_service(ctx, arguments: dict) -> list:
         # Find service by href or name
         service_href = None
         if arguments.get("href"):
-            service_href = arguments["href"]
+            try:
+                service_href = require_href(arguments["href"], pce, "services")
+            except ValueError as e:
+                return href_error(e)
         elif arguments.get("name"):
             services = pce.services.get(params={"name": arguments["name"]})
             if services:
@@ -268,7 +273,10 @@ def handle_delete_service(ctx, arguments: dict) -> list:
 
         service_href = None
         if arguments.get("href"):
-            service_href = arguments["href"]
+            try:
+                service_href = require_href(arguments["href"], pce, "services")
+            except ValueError as e:
+                return href_error(e)
         elif arguments.get("name"):
             services = pce.services.get(params={"name": arguments["name"]})
             if services:
