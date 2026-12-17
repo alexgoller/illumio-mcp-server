@@ -10,6 +10,8 @@ from .constants import MCP_MAX_RESPONSE_BYTES
 from ..log_scrub import ScrubbedArgs
 from ..errors import describe_error
 
+from ..href_guard import require_href, href_error
+
 logger = logging.getLogger('illumio_mcp')
 
 
@@ -301,7 +303,10 @@ def handle_update_workload(ctx, arguments: dict) -> list:
         # Find the workload by href or name
         workload_obj = None
         if arguments.get("href"):
-            workload_obj = pce.workloads.get_by_reference(arguments["href"])
+            try:
+                workload_obj = pce.workloads.get_by_reference(require_href(arguments["href"], pce, "workloads"))
+            except ValueError as e:
+                return href_error(e)
         elif arguments.get("name"):
             workloads = pce.workloads.get(params={"name": arguments["name"]})
             if workloads:
@@ -363,7 +368,10 @@ def handle_delete_workload(ctx, arguments: dict) -> list:
 
         workload_obj = None
         if arguments.get("href"):
-            workload_obj = pce.workloads.get_by_reference(arguments["href"])
+            try:
+                workload_obj = pce.workloads.get_by_reference(require_href(arguments["href"], pce, "workloads"))
+            except ValueError as e:
+                return href_error(e)
         elif arguments.get("name"):
             workloads = pce.workloads.get(params={"name": arguments["name"]})
             if workloads:

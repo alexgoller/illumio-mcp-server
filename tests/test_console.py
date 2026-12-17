@@ -302,7 +302,9 @@ def test_registry_marks_every_console_tool_as_the_feature():
     for n, s in specs.items():
         assert s.mutating == (n not in READS), n
         if s.mutating:
-            assert s.roles == frozenset({"operator", "admin"}), n
+            # Identity and credential writes: admin-only, confirm token required
+            # (scan 2026-12, finding 3). The backend key holds Owner.
+            assert s.roles == frozenset({"admin"}) and s.requires_confirm, n
 
 
 def test_unconfigured_feature_is_invisible_everywhere(unconfigured):

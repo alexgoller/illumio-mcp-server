@@ -13,6 +13,8 @@ better with simple async callables.
 """
 from __future__ import annotations
 
+import asyncio
+
 from typing import Iterable
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -20,7 +22,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from .config import OAuthConfig
-from .jwt_validator import InvalidTokenError, JWTValidator
+from .jwt_validator import InvalidTokenError, JWTValidator, jwks_timeout_seconds
 
 
 _DEFAULT_UNAUTHENTICATED_PREFIXES: tuple[str, ...] = (
@@ -28,6 +30,11 @@ _DEFAULT_UNAUTHENTICATED_PREFIXES: tuple[str, ...] = (
     "/readyz",
     "/.well-known/",
 )
+
+
+def validation_timeout_seconds() -> float:
+    """The JWKS fetch budget plus a little for the decode itself."""
+    return jwks_timeout_seconds() + 2.0
 
 
 class JWTAuthMiddleware(BaseHTTPMiddleware):
@@ -56,10 +63,16 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
             return self._challenge("missing_token")
 
         token = auth_header[len("bearer "):].strip()
+        # Validation can fetch the JWKS, which is network I/O; off the event
+        # loop, and bounded, so a slow identity provider delays this request
+        # rather than every request (scan 2026-12, finding 5).
         try:
-            user = self._validator.validate(token)
+            user = await asyncio.wait_for(asyncio.to_thread(self._validator.validate, token),
+                                          timeout=validation_timeout_seconds())
         except InvalidTokenError as e:
             return self._challenge("invalid_token", str(e))
+        except asyncio.TimeoutError:
+            return self._challenge("invalid_token", "signing key resolution timed out")
 
         request.state.user = user
         return await call_next(request)

@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_LIMITS = {
     "/confirm": 10,   # mints capability tokens; the expensive, sensitive path
     "/mcp": 60,       # ordinary tool traffic
+    "/setup": 10,     # stores credentials; nobody registers a PCE ten times a minute
 }
 
 

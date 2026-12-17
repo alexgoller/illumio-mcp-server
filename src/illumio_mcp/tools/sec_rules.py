@@ -19,6 +19,8 @@ from ..service_refs import (
 )
 from .deny_rules import actor_reference
 
+from ..href_guard import require_href, href_error
+
 logger = logging.getLogger('illumio_mcp')
 
 
@@ -43,14 +45,13 @@ def handle_update_sec_rule(ctx, arguments: dict) -> list:
     logger.debug("UPDATE SEC RULE CALLED with arguments: %s", ScrubbedArgs(arguments))
     try:
         pce = ctx.pce
-        href = arguments["href"]
-        if "/sec_rules/" not in href:
-            return [types.TextContent(type="text", text=json.dumps({
-                "error": "invalid_href",
-                "message": (f"{href} is not a sec_rule href. Expected "
-                            ".../rule_sets/<id>/sec_rules/<id>. For deny rules "
-                            "use update-deny-rule."),
-            }, indent=2))]
+        try:
+            href = require_href(arguments["href"], pce, "sec_rules")
+        except ValueError as e:
+            # Keep the pointer: a deny-rule href here is the common mistake.
+            if "/deny_rules/" in str(arguments.get("href", "")):
+                return href_error(ValueError(f"{e}. For deny rules use update-deny-rule."))
+            return href_error(e)
 
         update_data = {}
         resolved_display = None
@@ -146,13 +147,13 @@ def handle_delete_sec_rule(ctx, arguments: dict) -> list:
     logger.debug("DELETE SEC RULE CALLED with arguments: %s", ScrubbedArgs(arguments))
     try:
         pce = ctx.pce
-        href = arguments["href"]
-        if "/sec_rules/" not in href:
-            return [types.TextContent(type="text", text=json.dumps({
-                "error": "invalid_href",
-                "message": (f"{href} is not a sec_rule href. For deny rules use "
-                            "delete-deny-rule."),
-            }, indent=2))]
+        try:
+            href = require_href(arguments["href"], pce, "sec_rules")
+        except ValueError as e:
+            # Keep the pointer: a deny-rule href here is the common mistake.
+            if "/deny_rules/" in str(arguments.get("href", "")):
+                return href_error(ValueError(f"{e}. For deny rules use delete-deny-rule."))
+            return href_error(e)
 
         pce.delete(href)
         return [types.TextContent(type="text", text=json.dumps({

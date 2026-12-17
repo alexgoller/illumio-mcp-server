@@ -154,6 +154,18 @@ Required for HTTP auth mode (the server refuses to start without `MCP_CONFIRM_HM
 
 ---
 
+## Request limits
+
+| Var | Default | Meaning |
+|---|---|---|
+| `MCP_MAX_BODY_BYTES` | `4194304` | largest request body any route accepts; `/setup` and `/confirm` are capped at 64 KB regardless |
+| `MCP_PREAUTH_RATE_LIMIT` | `120` | requests per minute per client address on `/mcp`, `/confirm`, `/setup`, counted before authentication (behind one reverse proxy this is a shared budget) |
+| `MCP_RATE_LIMIT_SETUP` | `10` | per-subject requests per minute to `/setup`, alongside `MCP_RATE_LIMIT_CONFIRM` and `MCP_RATE_LIMIT_MCP` |
+| `MCP_JWKS_TIMEOUT_SECONDS` | `5` | how long one JWKS fetch may take; validation as a whole gets this plus two seconds |
+| `MCP_MAX_INFLIGHT_PER_SUBJECT` | `8` | concurrent tool calls one subject may have running; a timed-out call counts until its deadline stops it |
+
+---
+
 ## Optional integrations: Console, unified traffic, cloud inventory
 
 Three features that exist only when configured. Unconfigured, their tools are

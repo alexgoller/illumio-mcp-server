@@ -25,7 +25,7 @@ from typing import Optional
 import requests
 from requests.adapters import HTTPAdapter
 
-from .pce import BoundedRetry, PCE_REQUEST_TIMEOUT, PCE_RETRIES
+from .pce import BoundedRetry, PCE_REQUEST_TIMEOUT, PCE_RETRIES, disable_redirects
 
 BASE_PATH = "/api/public/v3"
 
@@ -89,6 +89,7 @@ class ConsoleClient:
             status_forcelist=[429, 500, 502, 503, 504], respect_retry_after_header=True))
         s.mount("https://", adapter)
         s.mount("http://", adapter)
+        disable_redirects(s)
         self._session = s
 
     @property

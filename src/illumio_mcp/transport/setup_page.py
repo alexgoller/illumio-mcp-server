@@ -15,6 +15,7 @@ from starlette.responses import HTMLResponse, Response
 from starlette.routing import Route
 
 from ..pce import PCECredentials
+from ..pce_host_guard import validate_pce_host, PCEHostRejected
 
 
 _FORM_HTML = """\
@@ -63,7 +64,7 @@ _DONE_HTML = """\
 """
 
 
-def build_setup_routes(keystore) -> list[Route]:
+def build_setup_routes(keystore, role_config=None) -> list[Route]:
     async def get_setup(request: Request) -> Response:
         user = getattr(request.state, "user", None)
         if user is None:
@@ -81,10 +82,23 @@ def build_setup_routes(keystore) -> list[Route]:
         user = getattr(request.state, "user", None)
         if user is None:
             return HTMLResponse("Unauthorized", status_code=401)
+        # The same policy as register-pce-credentials, which this form
+        # duplicates: operators and admins may register a PCE, and the host
+        # goes through the SSRF guard before anything is stored. Without
+        # either, a reader could point the server at any reachable address
+        # (scan 2026-12, finding 8).
+        from ..auth.roles import map_user_role, OPERATOR, ADMIN
+        role = map_user_role(getattr(user, "groups", []) or [], role_config) if role_config is not None else ADMIN
+        if role not in (OPERATOR, ADMIN):
+            return HTMLResponse("Forbidden: registering a PCE needs the operator or admin role", status_code=403)
         form = await request.form()
         try:
+            safe_host = validate_pce_host(str(form.get("pce_host", "")))
+        except PCEHostRejected as e:
+            return HTMLResponse(f"Rejected PCE host: {html.escape(str(e))}", status_code=400)
+        try:
             creds = PCECredentials(
-                host=str(form["pce_host"]),
+                host=safe_host,
                 port=int(form["pce_port"]),
                 org_id=int(form["pce_org_id"]),
                 api_key=str(form["api_key"]),

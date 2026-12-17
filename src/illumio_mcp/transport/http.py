@@ -54,6 +54,8 @@ from ..server import (
 from .request_id import RequestIdMiddleware
 from .security_headers import SecurityHeadersMiddleware
 from .rate_limit_middleware import RateLimitMiddleware
+from .body_limit import BodyLimitMiddleware
+from .preauth_rate_limit_middleware import PreAuthRateLimitMiddleware
 from .setup_page import build_setup_routes
 from .confirm_endpoint import build_confirm_routes
 
@@ -128,18 +130,22 @@ def _build_app(
     # Order matters. Starlette applies these outermost-first, so security
     # headers wrap everything (including error responses and 429s), and the
     # rate limiter sits inside auth so it can key on the authenticated subject.
-    middleware = [Middleware(SecurityHeadersMiddleware), Middleware(RequestIdMiddleware)]
+    middleware = [Middleware(SecurityHeadersMiddleware), Middleware(RequestIdMiddleware),
+                  Middleware(BodyLimitMiddleware)]
     if oauth_config is not None:
         async def prm(_: Request) -> Response:
             return JSONResponse(build_prm_document(oauth_config))
         routes.append(Route("/.well-known/oauth-protected-resource", prm, methods=["GET"]))
         # /setup only makes sense in per_user mode (it writes to the keystore)
         if keystore is not None and not is_shared_mode(pce_mode):
-            routes.extend(build_setup_routes(keystore))
+            routes.extend(build_setup_routes(keystore, role_config))
         if confirm_manager is not None:
             routes.extend(build_confirm_routes(confirm_manager, audit_log))
 
         validator = JWTValidator(oauth_config)
+        # Per-address budget outside auth: unknown key IDs cost a JWKS fetch,
+        # and only this limiter sees requests auth will reject.
+        middleware.append(Middleware(PreAuthRateLimitMiddleware))
         middleware.append(Middleware(JWTAuthMiddleware, validator=validator, config=oauth_config))
         middleware.append(Middleware(RateLimitMiddleware))
     else:

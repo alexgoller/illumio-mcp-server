@@ -272,7 +272,7 @@ def handle_get_pairing_profiles(ctx, arguments: dict) -> list:
         if arguments.get("name"):
             params["name"] = arguments["name"]
 
-        resp = pce.get("/orgs/{}/pairing_profiles".format(PCE_ORG_ID), params=params)
+        resp = pce.get("/orgs/{}/pairing_profiles".format(pce.org_id), params=params)
         profiles = resp.json()
 
         result = []

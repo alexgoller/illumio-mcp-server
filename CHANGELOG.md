@@ -22,6 +22,67 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.18.0] — 2026-12-17
+
+### Security
+
+Nine findings from a repository-wide static scan (codex/daybreak, revision
+`6a324a1`, 17 Dec 2026), each verified against the code first. Eight fixed;
+DNS rebinding of an accepted `pce_host` stays a documented gap by decision.
+`docs/security-model.md` carries the table.
+
+- **Caller HREFs are bound to the caller's organisation.** Every tool that
+  took an `href`, `ruleset_href`, `cluster_href` or `profile_href` built its
+  request from it unchanged. With a credential that spans organisations an
+  operator could update or delete another organisation's service, rule or
+  container profile. `require_href` now refuses anything outside
+  `/orgs/<the client's org>/`, anything that is not the expected collection,
+  and any absolute URL, encoded path or query string -- before a request
+  exists. Reader paths that used the process-global `PCE_ORG_ID` derive the
+  organisation from the client instead.
+- **Console identity and credential writes are admin-only and need a
+  confirm token.** The backend key holds Owner; an operator creating a service
+  account through it left with a durable Owner credential. The ten writes
+  (users, service accounts and key rotation, access restrictions, external
+  groups) are now `admin` with `requires_confirm`. Reads are unchanged.
+- **Request bodies are bounded before any route parses them.** `/setup` and
+  `/confirm` are plain routes outside the MCP session manager's own limit and
+  read whatever arrived. An outermost middleware answers 413 before parsing:
+  64 KB for those two, 4 MB elsewhere (`MCP_MAX_BODY_BYTES`). `/setup` is
+  rate-limited at 10/min like `/confirm`.
+- **Redirects are refused on every outbound session** (PCE, Cloud, Console).
+  None of those APIs redirects; following one carried the request, credentials
+  attached, to a destination the host guard never saw.
+- **Unknown JWT key IDs no longer cost a JWKS fetch each.** An unsigned
+  `kid` triggered a synchronous refresh inside the event loop, ahead of the
+  limiter. Misses are cached for 60 s, refreshes are single-flight, the fetch
+  is bounded (`MCP_JWKS_TIMEOUT_SECONDS`, 5 s), validation runs off the loop
+  with a timeout, and a per-address limiter sits before authentication
+  (`MCP_PREAUTH_RATE_LIMIT`, 120/min).
+- **Timed-out tool calls stop working.** The handler thread cannot be
+  cancelled; the async-query poll loop now reads the call's deadline and
+  stops at it, and each subject may have at most `MCP_MAX_INFLIGHT_PER_SUBJECT`
+  (8) calls running.
+- **`/setup` enforces the same policy as `register-pce-credentials`:**
+  operator or admin, and the host goes through the SSRF guard before anything
+  is stored.
+
+### Unlearn
+
+- **An HREF from another organisation is refused, not forwarded.** A session
+  used to receive whatever the PCE answered; it now receives `invalid_href`
+  naming the organisation mismatch. Pass HREFs from this PCE's own listings.
+- **Operators no longer have the Console write tools.** `console-create-*`,
+  `console-update-user`, `console-delete-*` and
+  `console-rotate-service-account-key` need the admin role and a confirm
+  token; an operator sees them as `forbidden`.
+- **A tool call that times out is no longer silently still running.** Work
+  stops at the deadline; a repeat of the call starts fresh.
+- **`get-pce-capacity` reports a 3xx as the status it is** instead of the
+  redirected destination's body.
+
+---
+
 ## [0.17.2] — 2026-12-11
 
 Two fixes from David Killian (#96, #97).
